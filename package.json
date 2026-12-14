@@ -1,0 +1,31 @@
+{
+  "name": "tetris",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @tetris/web",
+    "dev:server": "npm run dev -w @tetris/server",
+    "build": "npm run build -w @tetris/engine && npm run build -w @tetris/web && npm run build -w @tetris/server",
+    "typecheck": "npm run typecheck -w @tetris/engine && npm run typecheck -w @tetris/web && npm run typecheck -w @tetris/server",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "prettier": "^3.10.2",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte-eslint-parser": "^1.13.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

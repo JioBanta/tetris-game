@@ -1,0 +1,62 @@
+# Project Specification — Browser Tetris (Single-Player + 2-Player Multiplayer)
+
+> Source of truth for product scope. See `ARCHITECTURE.md` for technical decisions,
+> `IMPLEMENTATION_PLAN.md` for phased delivery, `TESTING_STRATEGY.md` for verification rules.
+
+## 1. Vision
+
+A modern, browser-based Tetris game supporting classic single-player gameplay and
+real-time, room-based two-player competitive multiplayer. No accounts for multiplayer;
+a private room is joined via a shareable link or unique room code.
+
+## 2. Single-Player Mode
+
+- Standard seven tetromino shapes (I, O, T, S, Z, J, L) using a 7-bag randomizer.
+- Movement, rotation (with wall kicks), soft drop, hard drop.
+- Collision detection, locking, line clearing.
+- Scoring, levels, and increasing difficulty (gravity speed).
+- Next-piece preview, hold piece, ghost piece.
+- Pause, resume, restart, game-over flow.
+- Persistent personal high scores (`localStorage`; no account, no server DB).
+
+## 3. Multiplayer Mode (real-time, 2 players)
+
+- Create a private room; share link or room code; opponent joins without an account.
+- Each player has an independent board; both boards and live statistics are visible
+  to both players in real time.
+- Ready states, synchronized game start, rematch flow.
+- Player disconnection handling (rejoin window / forfeit — exact rules in Phase 4).
+- Competitive win conditions (exact rules in Phase 5).
+- Garbage-line attacks as the competitive mechanic (tuning in Phase 5).
+- Server is authoritative: validates actions, piece sequences, garbage, and results.
+
+## 4. User Experience
+
+- Dark-themed, arcade-inspired, polished interface.
+- Clear controls; responsive gameplay (60fps-fixed-timestep decoupled rendering).
+- Desktop keyboard controls and mobile touch controls (scheme decided in Phase 6).
+- Responsive layout for desktop and mobile viewports.
+
+## 5. Out of Scope (Phase 1–9 MVP unless explicitly approved later)
+
+- User accounts, authentication, profiles, friends lists.
+- Public matchmaking / ranked ladders / global leaderboards.
+- More than 2 players per room; bots/AI opponents.
+- Chat, spectating beyond the two players, replays.
+- Native mobile apps (browser-responsive only).
+- Database persistence beyond `localStorage` high scores and in-memory rooms.
+
+## 6. Constraints
+
+- Hosting budget: free tier only. Deployment provider is chosen and re-verified in
+  Phase 9; no provider or price is locked in earlier.
+- No functionality is claimed "verified" without command/test evidence
+  (see `TESTING_STRATEGY.md`, `PROGRESS.md`).
+- No commits, pushes, or deployments without explicit approval.
+
+## 7. Open Decisions (deferred to their phases, tracked in `PROGRESS.md`)
+
+- Exact multiplayer win condition and garbage tuning (Phase 5).
+- DAS/ARR values and mobile control scheme (Phases 2/6).
+- Room TTL and disconnect rejoin window (Phase 4).
+- Deployment provider under current free-tier terms (Phase 9).

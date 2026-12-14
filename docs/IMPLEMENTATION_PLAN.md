@@ -1,0 +1,90 @@
+# Implementation Plan
+
+Each phase requires explicit approval before the next begins. No phase is reported
+complete without the verification evidence listed for it (see `TESTING_STRATEGY.md`).
+
+## Phase 1 — Project Initialization and Architecture (current)
+
+- **Scope:** technology evaluation, architecture, this documentation set, workspace
+  scaffold (engine/web/server shells), lint/format/typecheck/test configuration,
+  initial app shell. **No gameplay, no multiplayer logic.**
+- **Dependencies:** none.
+- **Deliverables:** `docs/` (6 files), npm-workspace root, `packages/engine` shell
+  with smoke test, `apps/web` Vite+Svelte shell, `apps/server` health/static shell,
+  ESLint/Prettier/tsconfig setup.
+- **Acceptance criteria:** clean install; lint, typecheck, tests, and production
+  build pass; server boots and answers `/healthz`; web shell loads and displays the
+  shared engine version (proves workspace wiring).
+- **Verification:** `npm install`, `npm run lint`, `npm run typecheck`,
+  `npm test`, `npm run build`, HTTP smoke test of `/healthz`, web build artifact
+  exists. Results recorded in `PROGRESS.md`.
+
+## Phase 2 — Core Tetris Engine
+
+- **Scope:** pieces, rotation + basic wall kicks, collision, gravity, locking,
+  line clearing, 7-bag seeded RNG, scoring/levels. Pure, headless, deterministic.
+- **Dependencies:** Phase 1.
+- **Acceptance:** full rules implemented with zero DOM/socket imports.
+- **Verification:** Vitest unit suite incl. determinism tests (same seed+inputs ⇒
+  same board), collision/rotation/line-clear cases.
+
+## Phase 3 — Single-Player Experience
+
+- **Scope:** Canvas rendering, keyboard input, ghost/hold/next, soft/hard drop,
+  pause/resume/restart/game-over, `localStorage` high scores.
+- **Dependencies:** Phase 2.
+- **Acceptance:** complete playable game loop end-to-end.
+- **Verification:** manual playthrough + Playwright smoke test; high-score
+  persistence check across reload.
+
+## Phase 4 — Multiplayer Infrastructure & Rooms
+
+- **Scope:** room create/join via link/code, ready states, synchronized start,
+  opponent board + statistics streaming, disconnect/rejoin handling, server-side
+  action validation and piece-seed generation.
+- **Dependencies:** Phases 2 + 3 (shared engine and renderer).
+- **Acceptance:** two clients complete create → join → ready → play → finish.
+- **Verification:** Playwright two-context scenario; malformed-message robustness
+  spot checks (full fuzzing in Phase 7).
+
+## Phase 5 — Competitive Multiplayer Gameplay
+
+- **Scope:** garbage-line attacks (send/cancel rules), win/lose conditions,
+  rematch flow.
+- **Dependencies:** Phase 4.
+- **Acceptance:** garbage and win rules enforced server-side, identical on both clients.
+- **Verification:** engine-level Vitest cases + scripted two-client scenarios.
+
+## Phase 6 — UI/UX Refinement
+
+- **Scope:** dark arcade theme polish, animations, responsive layout, mobile touch
+  controls, accessibility basics (focus, contrast, reduced motion where applicable).
+- **Dependencies:** Phases 3 + 4.
+- **Acceptance:** usable at desktop and mobile viewports with no layout overflow.
+- **Verification:** mobile-emulation screenshots, touch-control manual pass.
+
+## Phase 7 — Cross-Mode Integration & Edge Cases
+
+- **Scope:** reconnect storms, tab-switch/visibility behaviour, rapid
+  restart/rematch races, adversarial/malformed input fuzzing, room TTL reaping.
+- **Dependencies:** Phases 5 + 6.
+- **Acceptance:** no crashes or stuck rooms under fuzzed/adversarial traffic.
+- **Verification:** fuzz run + server log review; findings fixed or recorded.
+
+## Phase 8 — Comprehensive Testing & Verification
+
+- **Scope:** full engine coverage review, e2e flows for SP and MP, regression
+  suite consolidation per `TESTING_STRATEGY.md`.
+- **Dependencies:** Phase 7.
+- **Acceptance:** documented suite green; any failures recorded honestly as failed.
+- **Verification:** `npm test` + e2e run with output captured in `PROGRESS.md`.
+
+## Phase 9 — Deployment Readiness
+
+- **Scope:** production build hardening, environment config, health checks,
+  free-tier provider selection (verified against current terms at that time),
+  rollback note.
+- **Dependencies:** Phase 8.
+- **Acceptance:** public URL playable by a second person joining via room link.
+- **Verification:** live two-person room test on the deployed URL.
+  (Deployment itself requires explicit approval.)
