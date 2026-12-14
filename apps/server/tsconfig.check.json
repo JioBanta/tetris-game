@@ -4,7 +4,8 @@
     "noEmit": true,
     "rootDir": "../../",
     "paths": {
-      "@tetris/engine": ["../../packages/engine/src/index.ts"]
+      "@tetris/engine": ["../../packages/engine/src/index.ts"],
+      "@tetris/protocol": ["../../packages/protocol/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts"]

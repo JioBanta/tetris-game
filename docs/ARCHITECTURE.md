@@ -104,7 +104,71 @@ Files: `types.ts` (state/geometry), `pieces.ts` (shapes, SRS rotations/kicks),
   (spawn/lock/lineClear/levelUp/hardDrop/hold/gameOver) for animation/sound/networking.
   Hold, next queue (≥7), and ghost-Y are engine responsibilities reused by all modes.
 
-## 6. Known Limitations
+## 8. Frontend Game Decisions (Phase 3, implemented in `apps/web`)
+
+- **`game/session.ts` — `GameSession`** (DOM-free, unit-tested): owns the engine
+  `GameState`, phase (`idle/playing/paused/gameover`), elapsed timer, and all input
+  timing. The Svelte shell only feeds it rAF timestamps/key events and renders state.
+- **Input:** DAS **150ms**, ARR **33ms**; immediate first step on press; opposite
+  direction takes over immediately, releasing falls back to the still-held direction;
+  OS key-repeat ignored. Keys: ←/→ move, ↑/X rotate CW, Z rotate CCW, ↓ soft drop,
+  Space hard drop (start on idle/game-over), C/Shift hold, P/Esc pause, R restart, Enter start/resume.
+- **Loop & lifecycle:** one rAF loop for the component lifetime, cancelled on unmount
+  with all listeners removed. Any single frame delta is clamped to **100ms**; pausing
+  restarts the clock so paused time never becomes gravity. Window blur or tab-hidden
+  auto-pauses **and clears held keys/soft-drop** (no stuck inputs after refocus).
+  Restart creates a fresh engine state and clears input — repeated restarts cannot
+  accumulate loops or listeners (single loop, no per-restart subscriptions).
+- **Rendering:** Canvas 2D (`game/render.ts`) draws settled cells, ghost outline, and
+  active piece from engine state each frame; hold/next are Canvas previews of engine
+  queue data (next shows 5). No game rules are duplicated in the frontend.
+- **Scores:** top-10 in `localStorage` under `tetris.highscores.v1`
+  (`game/storage.ts`), defensively parsed (corrupt data ⇒ empty table, never throws);
+  saved exactly once per game-over via the session callback. Run seeds are random
+  per restart (presentation-layer concern; engine determinism is unaffected).
+- **Responsive:** board-first layout on narrow viewports (panels below), board sized
+  against viewport height so the play field fits without scrolling; touch controls
+  are Phase 6 scope.
+
+## 10. Multiplayer Infrastructure Decisions (Phase 4, implemented)
+
+Shared wire contract lives in **`packages/protocol`** (event maps, payloads, limits,
+error codes) so web and server cannot drift. Server splits into pure rules
+(`rooms.ts` — injectable clock, no socket imports), transport adapter (`mp.ts` —
+Socket.IO only, all actions validated against the caller's own seat), and app
+factory (`app.ts` — HTTP + static + Socket.IO, used by both `index.ts` and tests).
+
+- **Private rooms, 2 seats.** 6-char Crockford-style base32 codes (no I/L/O/U),
+  case-insensitive, validated server-side. Share link = `/?room=CODE`; joining
+  needs no account. Room codes are short by design (private-match convenience,
+  not a security boundary).
+- **Identity & recovery.** Guests get a server-generated `playerId` + secret
+  `token` in the create/join ack; the client stores them in `sessionStorage`
+  (per-tab) and resumes via `mp:resume` after a reload or socket reconnect.
+  Tokens are never broadcast; room snapshots expose only id/host/ready/connected.
+- **Reconnect window: 30s.** A dropped socket keeps its seat (marked
+  disconnected, ready reset) for 30s; resume reattaches it. After the window the
+  sweeper forfeits the seat. Duplicate live resume (same token, new socket)
+  takes over the seat and force-disconnects the older socket.
+- **Room TTL: 15 min idle**, swept every 5s (`SWEEP_INTERVAL_MS` overridable).
+  Empty rooms close immediately. `mp:roomClosed` notifies remaining clients.
+- **Host = first seated player; migration automatic** — when the host leaves or
+  is forfeited, the next player becomes host (snapshot `host` flag).
+- **Ready/start.** Both seats filled + connected + ready ⇒ room phase `playing`
+  and `mp:matchStart {seed, startedAt}` broadcast to both. Ready resets on
+  disconnect so a match can never start with an absent player. Joins after start
+  → `ROOM_STARTED`. Phase 4 stops at the start signal; board sync/garbage/win
+  conditions are Phase 5.
+- **Validation.** All mutations are acks returning `ok`/`error` with codes
+  `BAD_REQUEST | ROOM_NOT_FOUND | ROOM_FULL | ROOM_STARTED | INVALID_SESSION |
+  NOT_IN_ROOM`. Outsiders cannot ready/leave; sockets can only act on their own
+  seat. Creating/joining/resuming while seated leaves the prior room first.
+- **Single-player isolation.** Multiplayer is a separate tab/view; SP input
+  handlers are disabled outside SP mode, so the existing experience is unchanged
+  (verified by e2e). Dev/test backend port is configurable (`PORT`,
+  `MP_SERVER_PORT` through the Vite proxy) to avoid host port collisions.
+
+## 9. Known Limitations
 
 - Free-tier services may sleep when idle (cold starts) — accepted for MVP,
   provider re-verified in Phase 9.

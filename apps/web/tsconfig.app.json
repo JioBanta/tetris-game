@@ -17,7 +17,8 @@
     "checkJs": true,
     "moduleDetection": "force",
     "paths": {
-      "@tetris/engine": ["../../packages/engine/src/index.ts"]
+      "@tetris/engine": ["../../packages/engine/src/index.ts"],
+      "@tetris/protocol": ["../../packages/protocol/src/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte"]

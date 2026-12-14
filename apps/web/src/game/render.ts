@@ -1,0 +1,147 @@
+import {
+  BUFFER_ROWS,
+  getActiveCells,
+  getGhostY,
+  ROTATIONS,
+  type GameState,
+  type PieceType,
+  type Vec,
+} from '@tetris/engine';
+
+/** CGA-era piece colors: the only saturated hues allowed on the cabinet. */
+const COLORS: Record<PieceType, { base: string; light: string; dark: string }> = {
+  I: { base: '#33e7e3', light: '#b5fffd', dark: '#0e8a88' },
+  O: { base: '#ffd93d', light: '#fff3b0', dark: '#a07f00' },
+  T: { base: '#e45cff', light: '#f7baff', dark: '#8d2aa3' },
+  S: { base: '#4be04b', light: '#b4ffb4', dark: '#1f8a1f' },
+  Z: { base: '#ff4d5e', light: '#ffb3ba', dark: '#a01a28' },
+  J: { base: '#5b8cff', light: '#b8cbff', dark: '#2646a8' },
+  L: { base: '#ff9733', light: '#ffd3a3', dark: '#a85a10' },
+};
+
+const BOARD_BG = '#07060c';
+const GRID_LINE = 'rgba(255, 92, 240, 0.07)';
+
+/** Square block with hard bevel highlights — 8-bit shading, no anti-aliasing tricks. */
+function drawCell(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  cell: number,
+  type: PieceType,
+  ghost = false,
+): void {
+  const color = COLORS[type];
+  const px = x * cell;
+  const py = y * cell;
+  const gap = Math.max(1, Math.round(cell * 0.05));
+  const lip = Math.max(2, Math.round(cell * 0.14));
+
+  if (ghost) {
+    ctx.strokeStyle = color.base;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = Math.max(2, Math.round(cell * 0.05));
+    const inset = gap + Math.round(cell * 0.08);
+    ctx.strokeRect(px + inset, py + inset, cell - inset * 2, cell - inset * 2);
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  const size = cell - gap;
+  ctx.fillStyle = color.base;
+  ctx.fillRect(px + gap, py + gap, size, size);
+  ctx.fillStyle = color.light;
+  ctx.fillRect(px + gap, py + gap, size, lip);
+  ctx.fillRect(px + gap, py + gap, lip, size);
+  ctx.fillStyle = color.dark;
+  ctx.fillRect(px + gap, py + cell - gap - lip, size, lip);
+  ctx.fillRect(px + cell - gap - lip, py + gap, lip, size);
+}
+
+/** Draw the main board: settled stack, ghost, and active piece. Pure view of engine state. */
+export function drawBoard(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const width = ctx.canvas.width;
+  const height = ctx.canvas.height;
+  const cell = width / 10;
+
+  ctx.fillStyle = BOARD_BG;
+  ctx.fillRect(0, 0, width, height);
+
+  // Phosphor-grid
+  ctx.strokeStyle = GRID_LINE;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 1; x < 10; x += 1) {
+    ctx.moveTo(x * cell + 0.5, 0);
+    ctx.lineTo(x * cell + 0.5, height);
+  }
+  for (let y = 1; y < 20; y += 1) {
+    ctx.moveTo(0, y * cell + 0.5);
+    ctx.lineTo(width, y * cell + 0.5);
+  }
+  ctx.stroke();
+
+  // Settled cells (visible rows only)
+  state.board.forEach((row, y) => {
+    if (y < BUFFER_ROWS) return;
+    row.forEach((value, x) => {
+      if (value !== null) drawCell(ctx, x, y - BUFFER_ROWS, cell, value);
+    });
+  });
+
+  const active = state.active;
+  if (active !== null) {
+    const ghostY = getGhostY(state);
+    if (ghostY !== null && ghostY !== active.y) {
+      for (const c of getPieceCellsAt(active.type, active.rotation, active.x, ghostY)) {
+        if (c.y >= BUFFER_ROWS) drawCell(ctx, c.x, c.y - BUFFER_ROWS, cell, active.type, true);
+      }
+    }
+    for (const c of getActiveCells(state)) {
+      if (c.y >= BUFFER_ROWS) drawCell(ctx, c.x, c.y - BUFFER_ROWS, cell, active.type);
+    }
+  }
+}
+
+function getPieceCellsAt(type: PieceType, rotation: number, x: number, y: number): Vec[] {
+  return ROTATIONS[type][rotation]!.map((c) => ({ x: c.x + x, y: c.y + y }));
+}
+
+/** Draw one piece preview (hold/next) centered in a sub-rectangle. */
+export function drawPreview(
+  ctx: CanvasRenderingContext2D,
+  type: PieceType | null,
+  rect: { x: number; y: number; w: number; h: number },
+  dimmed = false,
+): void {
+  if (type === null) return;
+  const cells = ROTATIONS[type][0]!;
+  const xs = cells.map((c) => c.x);
+  const ys = cells.map((c) => c.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const cellW = maxX - minX + 1;
+  const cellH = maxY - minY + 1;
+  const cell = Math.min(rect.w / (cellW + 0.8), rect.h / (cellH + 0.8));
+  const originX = rect.x + (rect.w - cellW * cell) / 2 - minX * cell;
+  const originY = rect.y + (rect.h - cellH * cell) / 2 - minY * cell;
+
+  ctx.save();
+  if (dimmed) ctx.globalAlpha = 0.3;
+  for (const c of cells) {
+    const color = COLORS[type];
+    const px = originX + c.x * cell;
+    const py = originY + c.y * cell;
+    const gap = Math.max(1, Math.round(cell * 0.07));
+    const lip = Math.max(2, Math.round(cell * 0.16));
+    ctx.fillStyle = color.base;
+    ctx.fillRect(px + gap, py + gap, cell - gap * 2, cell - gap * 2);
+    ctx.fillStyle = color.light;
+    ctx.fillRect(px + gap, py + gap, cell - gap * 2, lip);
+    ctx.fillStyle = color.dark;
+    ctx.fillRect(px + gap, py + cell - gap - lip, cell - gap * 2, lip);
+  }
+  ctx.restore();
+}

@@ -10,7 +10,9 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
   },
   "dependencies": {
-    "@tetris/engine": "*"
+    "@tetris/engine": "*",
+    "@tetris/protocol": "^0.1.0",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

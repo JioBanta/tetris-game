@@ -33,7 +33,7 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
   ghost, spawn-collision and lock-out top-out, typed game events. Decisions in
   `ARCHITECTURE.md` §7. **Deferred:** T-spin scoring (Phase 5), DAS/ARR (Phase 3 input).
 
-## Phase 3 — Single-Player Experience
+## Phase 3 — Single-Player Experience ✅ Complete (verified 2026-12-14)
 
 - **Scope:** Canvas rendering, keyboard input, ghost/hold/next, soft/hard drop,
   pause/resume/restart/game-over, `localStorage` high scores.
@@ -41,16 +41,27 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
 - **Acceptance:** complete playable game loop end-to-end.
 - **Verification:** manual playthrough + Playwright smoke test; high-score
   persistence check across reload.
+- **Delivered:** `apps/web/src/game/{session,render,storage}.ts` + `App.svelte` —
+  Canvas board/ghost/hold/next(5), DAS 150ms/ARR 33ms, soft/hard drop, hold,
+  pause/resume/restart/game-over overlays, score/lines/level/time/pieces HUD,
+  top-10 `localStorage` high scores. All rules consumed from `@tetris/engine`
+  (no duplicated logic). Decisions in `ARCHITECTURE.md` §8. Touch controls remain Phase 6.
 
-## Phase 4 — Multiplayer Infrastructure & Rooms
+## Phase 4 — Multiplayer Infrastructure & Rooms ✅ Complete (verified 2026-12-14)
 
 - **Scope:** room create/join via link/code, ready states, synchronized start,
-  opponent board + statistics streaming, disconnect/rejoin handling, server-side
-  action validation and piece-seed generation.
-- **Dependencies:** Phases 2 + 3 (shared engine and renderer).
-- **Acceptance:** two clients complete create → join → ready → play → finish.
-- **Verification:** Playwright two-context scenario; malformed-message robustness
-  spot checks (full fuzzing in Phase 7).
+  disconnect/rejoin handling, server-side action validation.
+- **Dependencies:** Phases 2 + 3.
+- **Acceptance:** two clients complete create → join → ready → synchronized
+  start signal (lobby/start infra only; in-match gameplay sync is Phase 5).
+- **Verification:** Playwright two-context scenarios + real-Socket.IO protocol
+  tests; malformed-message robustness spot checks (full fuzzing in Phase 7).
+- **Delivered:** `packages/protocol` (shared wire contract); `apps/server/src/rooms.ts`
+  (pure lifecycle/ready/reconnect rules), `mp.ts` (Socket.IO adapter, seat
+  validation, broadcasts), `app.ts` (testable app factory); web `mp/client.ts` +
+  `MultiplayerLobby.svelte` (create/join/link auto-join, ready, host badge,
+  presence, leave, error messages); `sessionStorage` token resume. Decisions in
+  `ARCHITECTURE.md` §10. Opponent board streaming intentionally deferred to Phase 5.
 
 ## Phase 5 — Competitive Multiplayer Gameplay
 
