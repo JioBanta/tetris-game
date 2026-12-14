@@ -47,20 +47,43 @@ supersede them with a new dated entry.)_
   `GET /healthz` → `{"ok":true,"engineVersion":"0.1.0"}`; `GET /` → HTTP 200
   (built web shell served). **pass**
 - 2026-12-13 — `npm run format:check` + `npm run lint` (final): **pass**.
+- 2026-12-14 — Phase 2 engine implemented (`types/pieces/rng/engine.ts`, engine v0.2.0).
+  First `npm test`: 35/37 pass, 2 failures were test-expectation bugs (RNG-stream reset
+  in the test itself; missing +50 combo bonus in expected B2B total) — tests fixed, engine unchanged.
+- 2026-12-14 — `npm run lint`: **failed** once (`no-useless-assignment` in `update()` grounded
+  branch) — fixed, re-verified pass.
+- 2026-12-14 — `npm run typecheck`: **failed** once (TS5097 `.ts` import extensions invalid in
+  emitted ESM) — internal imports switched to `.js` specifiers, re-verified pass.
+- 2026-12-14 — Final gates: `npm run typecheck` ✅, `npm test` ✅ 37/37, `npm run lint` ✅,
+  `npm run build` ✅ (web JS 31.76 kB / gzip 12.82 kB), Node import of built engine ✅
+  (`createGame(42)` + `hardDrop` → piecesPlaced 1, score 38), server smoke ✅
+  (`/healthz` → `{"ok":true,"engineVersion":"0.2.0"}`, `/` → 200), `npm run format:check` ✅.
 
 ## Known Risks & Unresolved Decisions
 
 - Free-tier hosting may sleep when idle (cold starts); provider chosen and
   re-verified in Phase 9 against then-current terms.
 - Multiplayer win condition + garbage tuning: Phase 5.
-- DAS/ARR values: Phase 2. Mobile control scheme: Phase 6.
+- DAS/ARR ownership decided (Phase 3 input layer; defaults 150ms/~33ms to confirm there).
+  Mobile control scheme: Phase 6. T-spin scoring: Phase 5.
 - Room TTL / disconnect rejoin window: Phase 4.
+
+## Phase 2 — Core Tetris Engine
+
+| Item | Status | Evidence |
+|---|---|---|
+| Technical decisions (SRS/kicks, buffer board, lock delay, gravity/scoring, DAS/ARR ownership) | implemented | `ARCHITECTURE.md` §7 |
+| Engine: pieces, rotation+kicks, collision, gravity, lock delay, line clear, 7-bag, scoring/levels, hold/next/ghost, top-out | implemented | `packages/engine/src/{types,pieces,rng,engine}.ts` (v0.2.0) |
+| Deterministic & framework-independent (no DOM/socket/framework imports, no `Math.random`/`Date.now`) | verified | grep over `packages/engine/src`: only a comment mentions DOM/socket; Node import of built `dist/index.js` smoke-tested |
+| Unit tests (mechanics, edge cases, determinism) | verified | 37/37 Vitest tests pass (see log) |
+| T-spin detection/scoring | deferred | Not in Phase 2 acceptance; planned with Phase 5 competitive tuning — **not claimed** |
+| **Phase 2 completion** | **verified complete** | All repo gates pass (see log); awaits approval before Phase 3 |
 
 ## Future Phases
 
 | Phase | Status |
 |---|---|
-| 2 — Core engine | not started (requires Phase 1 verified + approval) |
+| 2 — Core engine | ✅ verified complete 2026-12-14 |
 | 3 — Single-player | not started |
 | 4 — Multiplayer infrastructure | not started |
 | 5 — Competitive multiplayer | not started |

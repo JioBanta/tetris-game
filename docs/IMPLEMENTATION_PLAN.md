@@ -19,7 +19,7 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
   `npm test`, `npm run build`, HTTP smoke test of `/healthz`, web build artifact
   exists. Results recorded in `PROGRESS.md`.
 
-## Phase 2 — Core Tetris Engine
+## Phase 2 — Core Tetris Engine ✅ Complete (verified 2026-12-14)
 
 - **Scope:** pieces, rotation + basic wall kicks, collision, gravity, locking,
   line clearing, 7-bag seeded RNG, scoring/levels. Pure, headless, deterministic.
@@ -27,6 +27,11 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
 - **Acceptance:** full rules implemented with zero DOM/socket imports.
 - **Verification:** Vitest unit suite incl. determinism tests (same seed+inputs ⇒
   same board), collision/rotation/line-clear cases.
+- **Delivered:** `packages/engine/src/{types,pieces,rng,engine}.ts` — SRS rotations
+  with full JLSTZ/I wall kicks, 10×20+4-buffer board, guideline gravity/scoring,
+  500ms lock delay (max 15 resets), combo + back-to-back Tetris bonus, hold/next/
+  ghost, spawn-collision and lock-out top-out, typed game events. Decisions in
+  `ARCHITECTURE.md` §7. **Deferred:** T-spin scoring (Phase 5), DAS/ARR (Phase 3 input).
 
 ## Phase 3 — Single-Player Experience
 

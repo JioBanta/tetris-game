@@ -29,6 +29,11 @@
 
 - One smoke test proving the workspace resolves `@tetris/engine` and exports its
   version (no gameplay logic exists yet).
+- Phase 2 adds `packages/engine/src/engine.test.ts` (35 tests): piece/rotation
+  invariants, SRS wall/floor kicks, 7-bag distribution + determinism, collisions,
+  gravity/soft-drop/lock-delay incl. reset cap, hard drop, 1–4 line clears,
+  back-to-back + combo + level-up scoring, hold semantics, both game-over paths,
+  invalid-dt handling, and full-game seed determinism — 37 tests total with Phase 1.
 - Lint (ESLint), typecheck (`tsc --noEmit` / `svelte-check`), and production build
   are part of the Phase 1 verification gate, alongside `npm test`.
 

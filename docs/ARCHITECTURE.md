@@ -78,6 +78,32 @@ tetris/
 Phase 1 contains **no gameplay and no multiplayer room logic** — shells, tooling,
 and a smoke test only.
 
+## 7. Engine Decisions (Phase 2, implemented in `packages/engine`)
+
+Files: `types.ts` (state/geometry), `pieces.ts` (shapes, SRS rotations/kicks),
+`rng.ts` (mulberry32 + 7-bag), `engine.ts` (rules), `index.ts` (barrel).
+
+- **Board:** 10 × 20 visible cells plus a 4-row hidden buffer (24 internal rows).
+  Game over on spawn collision, or on "lock out" (entire piece locked in buffer).
+- **Rotation:** SRS rotation states generated from spawn shapes; full SRS wall-kick
+  tables for JLSTZ and I. O uses a 2×2 box — rotating O is a no-op.
+- **Gravity:** guideline ms-per-row curve by level (1000ms at L1 → 10ms at L20,
+  geometric beyond). Level = `floor(lines/10) + 1`. Soft drop = gravity interval / 20.
+- **Lock delay:** 500ms grounded; successful grounded move/rotate resets it, max
+  15 resets per piece (prevents infinite stall, allows floor play).
+- **Scoring (guideline):** lines `[0,100,300,500,800] × level` (level before the
+  clear); soft drop 1/cell; hard drop 2/cell; combo bonus `50 × (streak−1) × level`;
+  back-to-back Tetris clears ×1.5. **T-spin detection/scoring is deferred** (Phase 5
+  competitive tuning) and is not claimed in Phase 2.
+- **Input model:** the engine exposes discrete actions (`moveLeft`, `rotateCw`,
+  `hardDrop`, `hold`, `softDropOn/Off`, …). DAS/ARR key-repeat belongs to the Phase 3
+  input layer (recommended defaults there: DAS 150ms, ARR ~33ms), keeping the engine
+  frame- and device-independent. `update(state, dtMs)` ignores invalid deltas.
+- **State & events:** `GameState` is plain serializable data (RNG state included);
+  functions mutate the passed state and return `GameEvent[]`
+  (spawn/lock/lineClear/levelUp/hardDrop/hold/gameOver) for animation/sound/networking.
+  Hold, next queue (≥7), and ghost-Y are engine responsibilities reused by all modes.
+
 ## 6. Known Limitations
 
 - Free-tier services may sleep when idle (cold starts) — accepted for MVP,
