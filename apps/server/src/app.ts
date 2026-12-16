@@ -24,6 +24,7 @@ const mimeTypes: Record<string, string> = {
 export function createApp(): {
   httpServer: HttpServer;
   rooms: ReturnType<typeof attachMultiplayer>['rooms'];
+  matches: ReturnType<typeof attachMultiplayer>['matches'];
   io: ReturnType<typeof attachMultiplayer>['io'];
   sweep: () => void;
   close: () => Promise<void>;
@@ -61,15 +62,17 @@ export function createApp(): {
     res.end(readFileSync(filePath));
   });
 
-  const { io, rooms, sweep } = attachMultiplayer(httpServer);
+  const { io, rooms, matches, sweep, disposeAll } = attachMultiplayer(httpServer);
 
   return {
     httpServer,
     io,
     rooms,
+    matches,
     sweep,
     close: () =>
       new Promise<void>((resolveClose) => {
+        disposeAll();
         io.close(() => resolveClose());
       }),
   };

@@ -15,5 +15,8 @@
   },
   "devDependencies": {
     "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@tetris/engine": "^0.3.0"
   }
 }

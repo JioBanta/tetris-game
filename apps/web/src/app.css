@@ -22,6 +22,12 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+/* Game canvases never participate in browser scroll/zoom gestures. */
+canvas {
+  touch-action: none;
 }
 
 body {

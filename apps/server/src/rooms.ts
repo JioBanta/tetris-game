@@ -94,10 +94,12 @@ function randomCode(): string {
  */
 export class RoomManager {
   readonly #clock: Clock;
+  readonly #graceMs: number;
   readonly #rooms = new Map<string, Room>();
 
-  constructor(clock: Clock = systemClock) {
+  constructor(clock: Clock = systemClock, options: { graceMs?: number } = {}) {
     this.#clock = clock;
+    this.#graceMs = options.graceMs ?? RECONNECT_GRACE_MS;
   }
 
   get(code: string): Room | undefined {
@@ -155,7 +157,7 @@ export class RoomManager {
     if (player === undefined) return { ok: false, error: ERRORS.INVALID_SESSION() };
     if (
       player.disconnectedAt !== null &&
-      this.#clock.now() - player.disconnectedAt > RECONNECT_GRACE_MS
+      this.#clock.now() - player.disconnectedAt > this.#graceMs
     ) {
       return { ok: false, error: ERRORS.INVALID_SESSION() };
     }
@@ -206,6 +208,25 @@ export class RoomManager {
     return { ok: true, room, started };
   }
 
+  /** Match finished: the room stays open for a rematch or departure. */
+  endMatch(code: string): void {
+    const room = this.#rooms.get(code.toUpperCase());
+    if (room === undefined) return;
+    room.phase = 'matchEnd';
+    room.lastActivityAt = this.#clock.now();
+  }
+
+  /** Both players voted for a rematch: start a fresh match with a new seed. */
+  beginRematch(code: string): number | null {
+    const room = this.#rooms.get(code.toUpperCase());
+    if (room === undefined || room.phase !== 'matchEnd') return null;
+    room.phase = 'playing';
+    room.seed = randomBytes(4).readUInt32LE(0);
+    room.lastActivityAt = this.#clock.now();
+    for (const player of room.players) player.ready = false;
+    return room.seed;
+  }
+
   /** Socket dropped: hold the seat for the grace window and clear ready. */
   disconnect(socketId: string): { room: Room; player: RoomPlayer } | null {
     for (const room of this.#rooms.values()) {
@@ -231,7 +252,7 @@ export class RoomManager {
     for (const room of [...this.#rooms.values()]) {
       let changed = false;
       for (const player of [...room.players]) {
-        if (player.disconnectedAt !== null && now - player.disconnectedAt > RECONNECT_GRACE_MS) {
+        if (player.disconnectedAt !== null && now - player.disconnectedAt > this.#graceMs) {
           room.players.splice(room.players.indexOf(player), 1);
           forfeitedSeats.push({ code: room.code, playerId: player.id });
           changed = true;

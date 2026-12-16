@@ -5,7 +5,7 @@
  * server cannot drift. Phase 4 covers rooms/lobby/ready/start signalling only;
  * in-match gameplay synchronization arrives in Phase 5.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Max players per private room (1v1). */
 export const ROOM_CAPACITY = 2;
@@ -17,7 +17,11 @@ export const RECONNECT_GRACE_MS = 30_000;
 /** Idle rooms (no joins/leaves/ready changes) are reaped after this. */
 export const ROOM_IDLE_TTL_MS = 15 * 60_000;
 
-export type RoomPhase = 'lobby' | 'playing';
+import type { GameAction, GameState, PieceType } from '@tetris/engine';
+
+export type { GameAction, GameState, PieceType } from '@tetris/engine';
+
+export type RoomPhase = 'lobby' | 'playing' | 'matchEnd';
 
 export interface PlayerSnapshot {
   id: string;
@@ -55,7 +59,58 @@ export interface SessionInfo {
 
 export interface MatchStartInfo {
   seed: number;
-  startedAt: number;
+  /** Server clock timestamp at which simulation begins (after the countdown). */
+  startAt: number;
+  /** Countdown length in ms, for display. */
+  countdownMs: number;
+}
+
+/** Opponent-facing (and self stats) state, derived strictly server-side. */
+export interface PlayerPublicState {
+  id: string;
+  score: number;
+  lines: number;
+  level: number;
+  pieces: number;
+  /** 20 visible rows, 10 chars each: '.', a piece letter, or 'G' garbage. */
+  board: string[];
+  /** Visible active-piece cells, or null when no piece is falling. */
+  activeCells: { x: number; y: number }[] | null;
+  activeType: PieceType | null;
+  hold: PieceType | null;
+  next: PieceType[];
+  gameOver: boolean;
+  /** Rows of garbage currently queued against this player. */
+  incomingGarbage: number;
+}
+
+export interface MatchSnapshot {
+  tick: number;
+  /** Server-side tick length (ms), for client prediction parity. */
+  tickMs: number;
+  startAt: number;
+  players: PlayerPublicState[];
+  /** Recipient-only reconciliation data. */
+  self: {
+    lastInputSeq: number;
+    state: GameState;
+  };
+}
+
+export type MatchEndReason = 'topOut' | 'draw' | 'forfeit';
+
+export interface MatchPlayerStats {
+  id: string;
+  score: number;
+  lines: number;
+  level: number;
+}
+
+export interface MatchEndInfo {
+  /** null = draw. */
+  winnerId: string | null;
+  reason: MatchEndReason;
+  stats: MatchPlayerStats[];
 }
 
 export type Ok<T> = { ok: true } & T;
@@ -83,6 +138,9 @@ export interface ClientToServerEvents {
     payload: { ready: boolean },
     ack: (result: Result<Record<string, never>>) => void,
   ) => void;
+  /** Fire-and-forget gameplay input with a strictly increasing per-player sequence. */
+  'mp:input': (payload: { seq: number; action: GameAction }) => void;
+  'mp:rematch': (ack: (result: Result<Record<string, never>>) => void) => void;
 }
 
 /** Server → client events. `mp:roomClosed` fires when the room expires or empties. */
@@ -90,5 +148,7 @@ export interface ServerToClientEvents {
   'mp:room': (room: RoomSnapshot) => void;
   'mp:roomClosed': () => void;
   'mp:matchStart': (info: MatchStartInfo) => void;
+  'mp:matchSnapshot': (snapshot: MatchSnapshot) => void;
+  'mp:matchEnd': (result: MatchEndInfo) => void;
   'mp:error': (error: MpError) => void;
 }

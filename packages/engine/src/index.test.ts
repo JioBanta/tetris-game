@@ -4,7 +4,7 @@ import { ENGINE_VERSION, getEngineInfo } from './index.js';
 
 describe('@tetris/engine shell', () => {
   it('exports its version', () => {
-    expect(ENGINE_VERSION).toBe('0.2.0');
+    expect(ENGINE_VERSION).toBe('0.3.0');
   });
 
   it('reports engine info consistently', () => {

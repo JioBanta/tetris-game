@@ -31,7 +31,8 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
   with full JLSTZ/I wall kicks, 10×20+4-buffer board, guideline gravity/scoring,
   500ms lock delay (max 15 resets), combo + back-to-back Tetris bonus, hold/next/
   ghost, spawn-collision and lock-out top-out, typed game events. Decisions in
-  `ARCHITECTURE.md` §7. **Deferred:** T-spin scoring (Phase 5), DAS/ARR (Phase 3 input).
+  `ARCHITECTURE.md` §7. **Deferred:** DAS/ARR (shipped in Phase 3). T-spin scoring
+  is outside the approved MVP scope (see `PROJECT_SPECIFICATION.md` §5, §12).
 
 ## Phase 3 — Single-Player Experience ✅ Complete (verified 2026-12-14)
 
@@ -45,7 +46,8 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
   Canvas board/ghost/hold/next(5), DAS 150ms/ARR 33ms, soft/hard drop, hold,
   pause/resume/restart/game-over overlays, score/lines/level/time/pieces HUD,
   top-10 `localStorage` high scores. All rules consumed from `@tetris/engine`
-  (no duplicated logic). Decisions in `ARCHITECTURE.md` §8. Touch controls remain Phase 6.
+  (no duplicated logic). Decisions in `ARCHITECTURE.md` §8. Touch controls shipped
+  in Phase 6 (`ARCHITECTURE.md` §12).
 
 ## Phase 4 — Multiplayer Infrastructure & Rooms ✅ Complete (verified 2026-12-14)
 
@@ -63,21 +65,44 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
   presence, leave, error messages); `sessionStorage` token resume. Decisions in
   `ARCHITECTURE.md` §10. Opponent board streaming intentionally deferred to Phase 5.
 
-## Phase 5 — Competitive Multiplayer Gameplay
+## Phase 5 — Competitive Multiplayer Gameplay ✅ Complete (verified 2026-12-16)
 
 - **Scope:** garbage-line attacks (send/cancel rules), win/lose conditions,
-  rematch flow.
+  rematch flow, countdown, server-authoritative match simulation, prediction and
+  reconciliation, opponent board/stats streaming, forfeit on disconnect/leave.
 - **Dependencies:** Phase 4.
 - **Acceptance:** garbage and win rules enforced server-side, identical on both clients.
-- **Verification:** engine-level Vitest cases + scripted two-client scenarios.
+- **Verification:** engine-level Vitest cases + real-Socket.IO protocol tests +
+  two-context Playwright gameplay (match completion, rematch, forfeit, concurrent input).
+- **Delivered:** engine garbage APIs (`queueGarbage`/`cancelQueuedGarbage`, lock
+  insertion, overflow top-out, v0.3.0); protocol v2 (input/snapshot/matchEnd/rematch,
+  `matchEnd` room phase, countdown fields); server `match.ts` (authoritative 20Hz
+  simulation, sequencer, garbage/cancellation, top-out/draw/forfeit, rematch), adapter
+  orchestration and cleanup; web `MatchController` (prediction, reconciliation,
+  DAS/ARR), `MatchView` (countdown, dual boards, stats, result, rematch/forfeit) in
+  CGA style, `drawMiniBoard`. Decisions in `ARCHITECTURE.md` §11. 96 Vitest tests,
+  18 Playwright tests.
 
-## Phase 6 — UI/UX Refinement
+## Phase 6 — Integration, Reliability, Mobile & Performance ✅ Complete (verified 2026-12-16)
 
-- **Scope:** dark arcade theme polish, animations, responsive layout, mobile touch
-  controls, accessibility basics (focus, contrast, reduced motion where applicable).
-- **Dependencies:** Phases 3 + 4.
-- **Acceptance:** usable at desktop and mobile viewports with no layout overflow.
-- **Verification:** mobile-emulation screenshots, touch-control manual pass.
+- **Scope:** cross-system integration review, multiplayer reliability hardening,
+  mobile touch controls (single- and multiplayer), performance/resource measurement,
+  verification and documentation. (The CGA visual identity was delivered in the
+  Phase 4-era refresh and preserved here.)
+- **Dependencies:** Phases 3, 4, 5.
+- **Acceptance:** touch controls work in both modes (multi-touch, long-press DAS/ARR,
+  cancellation, orientation, no scroll), reconnect/refresh flows resume reliably,
+  no layout overflow on mobile/landscape, measurements recorded, all gates green.
+- **Verification:** automated unit (113→114 Vitest incl. keyRepeat/pointerKeys/match
+  controller/simulated-latency), Playwright two-context mobile + reliability specs,
+  `scripts/measure-server.mjs` / `scripts/measure-browser.mjs`, screenshots inspected.
+- **Delivered:** `apps/web/src/game/{keyRepeat,pointerKeys}.ts` (+tests, shared
+  DAS/ARR used by `GameSession` and `MatchController`); `components/TouchControls.svelte`
+  integrated in `App.svelte` and `MatchView.svelte`; client reconnect auto-resume with
+  retries + ack timeout; `MatchController` seq sync / stale-snapshot guard /
+  `resendPending` / match-key idempotence; configurable `RECONNECT_GRACE_MS`;
+  `e2e/{mobile,reliability}.spec.ts`; measurement scripts; docs §12.
+  T-spin formally descoped from MVP (no code). Decisions in `ARCHITECTURE.md` §12.
 
 ## Phase 7 — Cross-Mode Integration & Edge Cases
 

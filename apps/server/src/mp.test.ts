@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net';
 
 import type {
   ClientToServerEvents,
+  MatchStartInfo,
   Result,
   RoomSnapshot,
   ServerToClientEvents,
@@ -9,6 +10,9 @@ import type {
 } from '@tetris/protocol';
 import { io as connect, type Socket } from 'socket.io-client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+// Fast countdown so match-start tests stay quick; read inside attachMultiplayer.
+process.env['MATCH_COUNTDOWN_MS'] = '100';
 
 import { createApp } from './app.js';
 
@@ -63,8 +67,17 @@ function roomMatching(
   });
 }
 
-function nextMatchStart(socket: ClientSocket): Promise<{ seed: number; startedAt: number }> {
+function nextMatchStart(socket: ClientSocket): Promise<MatchStartInfo> {
   return new Promise((resolve) => socket.once('mp:matchStart', resolve));
+}
+
+/** Resolve once the match simulation ticks (snapshots start flowing). */
+function nextSnapshot(socket: ClientSocket): Promise<unknown> {
+  return new Promise((resolve) => socket.once('mp:matchSnapshot', resolve));
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 beforeAll(async () => {
@@ -249,5 +262,124 @@ describe('multiplayer protocol over real Socket.IO', () => {
     expect(second.code).not.toBe(first.code);
     expect(app.rooms.get(first.code)).toBeUndefined();
     expect(app.rooms.get(second.code)?.players).toHaveLength(1);
+  });
+});
+
+describe('competitive match over real Socket.IO', () => {
+  async function startMatchPair() {
+    const a = await client();
+    const b = await client();
+    const sessionA = await createRoom(a);
+    const join = await joinRoom(b, sessionA.code);
+    if (!join.ok) throw new Error('join failed');
+    const sessionB = join;
+    const startA = nextMatchStart(a);
+    const startB = nextMatchStart(b);
+    await a.emitWithAck('mp:ready', { ready: true });
+    await b.emitWithAck('mp:ready', { ready: true });
+    const [infoA, infoB] = await Promise.all([startA, startB]);
+    expect(infoA).toEqual(infoB);
+    await Promise.all([nextSnapshot(a), nextSnapshot(b)]);
+    const match = app.matches.get(sessionA.code);
+    if (match === undefined) throw new Error('match missing');
+    return { a, b, sessionA, sessionB, info: infoA, match };
+  }
+
+  function snapshotMatching(
+    socket: ClientSocket,
+    match: (snapshot: import('@tetris/protocol').MatchSnapshot) => boolean,
+    timeoutMs = 3000,
+  ): Promise<import('@tetris/protocol').MatchSnapshot> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        socket.off('mp:matchSnapshot', handler);
+        reject(new Error('timed out waiting for matching snapshot'));
+      }, timeoutMs);
+      const handler = (snapshot: import('@tetris/protocol').MatchSnapshot): void => {
+        if (!match(snapshot)) return;
+        clearTimeout(timer);
+        socket.off('mp:matchSnapshot', handler);
+        resolve(snapshot);
+      };
+      socket.on('mp:matchSnapshot', handler);
+    });
+  }
+
+  it('applies sequenced inputs and ignores duplicates and malformed payloads', async () => {
+    const { a, sessionA, match } = await startMatchPair();
+    const x0 = match.stateOf(sessionA.playerId)!.active!.x;
+    a.emit('mp:input', { seq: 1, action: 'moveLeft' });
+    await sleep(20);
+    expect(match.stateOf(sessionA.playerId)!.active!.x).toBe(x0 - 1);
+
+    a.emit('mp:input', { seq: 1, action: 'moveLeft' }); // duplicate
+    a.emit('mp:input', { seq: 0, action: 'moveLeft' }); // invalid seq
+    a.emit('mp:input', { seq: 2, action: 'nuke' as never }); // invalid action
+    await sleep(40);
+    expect(match.stateOf(sessionA.playerId)!.active!.x).toBe(x0 - 1);
+  });
+
+  it('computes garbage from real clears and streams it to the opponent', async () => {
+    const { a, b, sessionB, match } = await startMatchPair();
+    const bob = match.stateOf(sessionB.playerId)!;
+    for (let y = bob.board.length - 4; y < bob.board.length; y += 1) {
+      for (let x = 1; x < 10; x += 1) bob.board[y]![x] = 'J';
+    }
+    bob.active = { type: 'I', rotation: 1, x: -2, y: 8 };
+
+    const aliceSaw = snapshotMatching(a, (snap) =>
+      snap.players.some((p) => p.incomingGarbage === 4),
+    );
+    b.emit('mp:input', { seq: 1, action: 'hardDrop' });
+    const snap = await aliceSaw;
+    expect(snap.players.find((p) => p.incomingGarbage === 4)).toBeDefined();
+  });
+
+  it('ends the match on top-out, then allows a rematch with a new seed', async () => {
+    const { a, b, sessionA, sessionB, info, match } = await startMatchPair();
+    const bob = match.stateOf(sessionB.playerId)!;
+    for (let x = 0; x < 10; x += 1) {
+      bob.board[2]![x] = 'J';
+      bob.board[3]![x] = 'J';
+    }
+    bob.active = { type: 'O', rotation: 0, x: 4, y: 0 };
+
+    const endA = new Promise<import('@tetris/protocol').MatchEndInfo>((resolve) =>
+      a.once('mp:matchEnd', resolve),
+    );
+    const endB = new Promise<import('@tetris/protocol').MatchEndInfo>((resolve) =>
+      b.once('mp:matchEnd', resolve),
+    );
+    b.emit('mp:input', { seq: 1, action: 'hardDrop' });
+    const [resultA, resultB] = await Promise.all([endA, endB]);
+    expect(resultA).toEqual(resultB);
+    expect(resultA.winnerId).toBe(sessionA.playerId);
+    expect(resultA.reason).toBe('topOut');
+    expect(app.rooms.get(sessionA.code)?.phase).toBe('matchEnd');
+
+    const startA2 = nextMatchStart(a);
+    const startB2 = nextMatchStart(b);
+    await a.emitWithAck('mp:rematch');
+    await b.emitWithAck('mp:rematch');
+    const [info2] = await Promise.all([startA2, startB2]);
+    expect(info2.seed).not.toBe(info.seed);
+    expect(app.rooms.get(sessionA.code)?.phase).toBe('playing');
+    await nextSnapshot(a);
+
+    await a.emitWithAck('mp:leave');
+    await b.emitWithAck('mp:leave');
+  });
+
+  it('forfeit on leave awards the opponent the win', async () => {
+    const { a, b, sessionA, sessionB } = await startMatchPair();
+    const endB = new Promise<import('@tetris/protocol').MatchEndInfo>((resolve) =>
+      b.once('mp:matchEnd', resolve),
+    );
+    await a.emitWithAck('mp:leave');
+    const result = await endB;
+    expect(result.winnerId).toBe(sessionB.playerId);
+    expect(result.reason).toBe('forfeit');
+    void sessionA;
+    await b.emitWithAck('mp:leave');
   });
 });

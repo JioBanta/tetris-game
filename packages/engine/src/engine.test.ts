@@ -12,10 +12,12 @@ import {
   getPieceCells,
   getVisibleBoard,
   gravityMsPerRow,
+  cancelQueuedGarbage,
   isGrounded,
   levelForLines,
   LOCK_DELAY_MS,
   PIECE_TYPES,
+  queueGarbage,
   ROTATIONS,
   update,
 } from './index.js';
@@ -463,5 +465,85 @@ describe('determinism and visible board', () => {
     applyAction(state, 'hardDrop');
     const after = getVisibleBoard(state);
     expect(after[19]!.some((c) => c !== null)).toBe(true); // locked piece on the floor row
+  });
+});
+
+describe('garbage lines', () => {
+  it('queues garbage capped at 8 rows in total', () => {
+    const state = createGame(31);
+    queueGarbage(state, 5, 3);
+    queueGarbage(state, 9, 7);
+    expect(state.garbageQueue.reduce((sum, chunk) => sum + chunk.rows, 0)).toBe(8);
+    expect(state.garbageQueue[0]).toEqual({ rows: 5, hole: 3 });
+    expect(state.garbageQueue[1]).toEqual({ rows: 3, hole: 7 });
+  });
+
+  it('cancels queued garbage earliest-first and reports rows cancelled', () => {
+    const state = createGame(31);
+    queueGarbage(state, 2, 1);
+    queueGarbage(state, 3, 2);
+    expect(cancelQueuedGarbage(state, 4)).toBe(4);
+    expect(state.garbageQueue).toEqual([{ rows: 1, hole: 2 }]);
+    expect(cancelQueuedGarbage(state, 5)).toBe(1);
+    expect(state.garbageQueue).toEqual([]);
+    expect(cancelQueuedGarbage(state, 3)).toBe(0);
+  });
+
+  it('inserts garbage at the next lock, keeping each chunk hole', () => {
+    const state = createGame(31);
+    // A simple locked O on an empty board, then garbage arrives mid-air.
+    state.active = { type: 'O', rotation: 0, x: 4, y: BOTTOM - 1 };
+    queueGarbage(state, 2, 4);
+    const events = applyAction(state, 'hardDrop');
+    expect(events.some((e) => e.type === 'lock')).toBe(true);
+
+    // Two garbage rows now sit on the floor with a hole in column 4.
+    for (const y of [BOTTOM - 1, BOTTOM]) {
+      for (let x = 0; x < BOARD_COLS; x += 1) {
+        expect(state.board[y]![x], `cell ${x},${y}`).toBe(x === 4 ? null : 'G');
+      }
+    }
+    // The O piece was pushed one row up from the floor by the first row, then
+    // one more by the second: it occupies rows BOTTOM-3/BOTTOM-2.
+    expect(state.board[BOTTOM - 2]![4]).toBe('O');
+    expect(state.board[BOTTOM - 3]![5]).toBe('O');
+    expect(state.garbageQueue).toEqual([]);
+  });
+
+  it('garbage overflow above the buffer tops the player out', () => {
+    const state = createGame(31);
+    // Fill everything except the very top buffer row, then trigger a lock whose
+    // garbage insert would push a settled cell out of the board.
+    for (let y = 1; y < BOARD_ROWS; y += 1) {
+      for (let x = 0; x < BOARD_COLS; x += 1) if (x !== 0) fill(state, x, y);
+    }
+    state.active = { type: 'I', rotation: 1, x: -2, y: 9 }; // vertical I in column 0
+    // Occupy the top row so the shift must discard a settled cell.
+    fill(state, 9, 0);
+    queueGarbage(state, 1, 2);
+    const events = applyAction(state, 'hardDrop');
+    const gameOver = events.find((e) => e.type === 'gameOver');
+    expect(gameOver).toBeDefined();
+    if (gameOver?.type === 'gameOver') {
+      expect(['overflow', 'spawnCollision', 'lockOut']).toContain(gameOver.reason);
+    }
+    expect(state.gameOver).toBe(true);
+  });
+
+  it('garbage raising a tall stack out of the board tops the player out', () => {
+    const state = createGame(31);
+    // Tall stack with a single well at column 9; dropping the I into the well
+    // clears four rows, but the stack is still high enough that 8 garbage
+    // rows overflow the buffer.
+    for (let y = 1; y < BOARD_ROWS; y += 1) {
+      for (let x = 0; x < BOARD_COLS; x += 1) if (x !== 9) fill(state, x, y);
+    }
+    state.active = { type: 'I', rotation: 1, x: 7, y: 3 }; // cells in column 9
+    queueGarbage(state, 8, 3);
+    const events = applyAction(state, 'hardDrop');
+    const gameOver = events.find((e) => e.type === 'gameOver');
+    expect(gameOver).toBeDefined();
+    expect(state.gameOver).toBe(true);
+    expect(state.garbageQueue).toEqual([]);
   });
 });

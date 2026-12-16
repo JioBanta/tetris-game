@@ -4,6 +4,7 @@
   import { drawBoard, drawPreview } from './game/render.js';
   import { GameSession, type Phase } from './game/session.js';
   import { loadScores, saveScore, type ScoreEntry } from './game/storage.js';
+  import TouchControls from './components/TouchControls.svelte';
   import MultiplayerLobby from './mp/MultiplayerLobby.svelte';
 
   const roomParam = new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '';
@@ -72,6 +73,16 @@
     session.start(performance.now());
     (event.currentTarget as HTMLButtonElement).blur();
     syncHud();
+  }
+
+  function touchKeyDown(code: string, now: number): void {
+    if (mode !== 'single') return;
+    if (session.keyDown(code, now)) syncHud();
+  }
+
+  function touchKeyUp(code: string): void {
+    if (mode !== 'single') return;
+    session.keyUp(code);
   }
 
   function togglePause(event: MouseEvent): void {
@@ -169,10 +180,12 @@
     </div>
 
     <dl class="readout">
-      <div class="readout-cell">
-        <dt>SCORE</dt>
-        <dd data-testid="score">{padScore(hud.score)}</dd>
-      </div>
+      {#if mode === 'single'}
+        <div class="readout-cell">
+          <dt>SCORE</dt>
+          <dd data-testid="score">{padScore(hud.score)}</dd>
+        </div>
+      {/if}
       <div class="readout-cell best">
         <dt>BEST</dt>
         <dd>{padScore(scores[0]?.score ?? 0)}</dd>
@@ -292,6 +305,9 @@
           {/if}
         </div>
         <p class="serial">SRS KICKS · 7-BAG · 500 MS LOCK</p>
+        {#if phase === 'playing'}
+          <TouchControls onKeyDown={touchKeyDown} onKeyUp={touchKeyUp} />
+        {/if}
       </div>
 
       <aside class="rail rail-right">
@@ -776,7 +792,7 @@
 
   /* ---------- small screens: board first, rails beneath ---------- */
 
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) {
     .marquee {
       justify-content: center;
       text-align: center;

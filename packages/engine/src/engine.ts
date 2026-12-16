@@ -13,6 +13,36 @@ import { BOARD_COLS, BOARD_ROWS, BUFFER_ROWS } from './types.js';
 
 /** Guideline lock delay. */
 export const LOCK_DELAY_MS = 500;
+/** Total incoming garbage rows that can be queued at once. */
+export const MAX_QUEUED_GARBAGE = 8;
+
+/** Queue incoming garbage rows (capped in total) for insertion at the next lock. */
+export function queueGarbage(state: GameState, rows: number, hole: number): void {
+  if (!Number.isFinite(rows) || rows <= 0) return;
+  const queued = state.garbageQueue.reduce((sum, chunk) => sum + chunk.rows, 0);
+  const accepted = Math.min(Math.floor(rows), MAX_QUEUED_GARBAGE - queued);
+  if (accepted <= 0) return;
+  const safeHole = Math.max(0, Math.min(BOARD_COLS - 1, Math.floor(hole)));
+  state.garbageQueue.push({ rows: accepted, hole: safeHole });
+}
+
+/**
+ * Cancel queued incoming garbage (earliest chunks first) against an outgoing
+ * attack. Returns the number of rows actually cancelled.
+ */
+export function cancelQueuedGarbage(state: GameState, rows: number): number {
+  let remaining = Math.max(0, Math.floor(rows));
+  let cancelled = 0;
+  while (remaining > 0 && state.garbageQueue.length > 0) {
+    const chunk = state.garbageQueue[0]!;
+    const take = Math.min(chunk.rows, remaining);
+    chunk.rows -= take;
+    remaining -= take;
+    cancelled += take;
+    if (chunk.rows === 0) state.garbageQueue.shift();
+  }
+  return cancelled;
+}
 /** Max successful grounded move/rotate resets before lock delay stops resetting. */
 export const MAX_LOCK_RESETS = 15;
 /** Soft drop falls at 20 cells per gravity interval (guideline "20G" feel). */
@@ -215,7 +245,33 @@ function lockActivePiece(state: GameState, events: GameEvent[]): void {
     state.comboStreak = 0;
   }
 
+  applyQueuedGarbage(state, events);
+
   spawnNext(state, events);
+}
+
+/**
+ * Insert queued garbage rows at the bottom (pushing the stack up), one row at
+ * a time so each chunk keeps its own hole column. Runs at lock time, after
+ * line clears and before the next piece spawns.
+ */
+function applyQueuedGarbage(state: GameState, events: GameEvent[]): void {
+  while (state.garbageQueue.length > 0) {
+    const chunk = state.garbageQueue.shift()!;
+    for (let i = 0; i < chunk.rows; i += 1) {
+      if (state.board[0]!.some((cell) => cell !== null)) {
+        state.gameOver = true;
+        events.push({ type: 'gameOver', reason: 'overflow' });
+        return;
+      }
+      for (let y = 0; y < BOARD_ROWS - 1; y += 1) {
+        state.board[y] = state.board[y + 1]!;
+      }
+      const row = emptyRow();
+      for (let x = 0; x < BOARD_COLS; x += 1) row[x] = x === chunk.hole ? null : 'G';
+      state.board[BOARD_ROWS - 1] = row;
+    }
+  }
 }
 
 /** Apply one discrete input action. Returns the events it produced. */
@@ -334,6 +390,7 @@ export function createGame(seed: number): GameState {
     dropMs: 0,
     lockMs: 0,
     lockResets: 0,
+    garbageQueue: [],
     gameOver: false,
     rngState: seed >>> 0,
   };

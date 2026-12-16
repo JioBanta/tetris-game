@@ -24,7 +24,13 @@ export default defineConfig({
       url: 'http://localhost:3900/healthz',
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { PORT: '3900' },
+      env: {
+        PORT: '3900',
+        MATCH_COUNTDOWN_MS: '800',
+        // Short grace/sweep so browser tests can exercise reconnect + forfeit.
+        RECONNECT_GRACE_MS: '6000',
+        SWEEP_INTERVAL_MS: '400',
+      },
     },
     {
       command: 'npm run dev -w @tetris/web -- --port 5173 --strictPort',

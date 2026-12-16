@@ -7,8 +7,15 @@ export const BOARD_ROWS = VISIBLE_ROWS + BUFFER_ROWS;
 
 export type PieceType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 
-/** A settled cell: the type of the piece it came from, or empty. */
-export type Cell = PieceType | null;
+/** A settled cell: the piece it came from, a garbage block, or empty. */
+export type Cell = PieceType | 'G' | null;
+
+/** Queued garbage rows to be inserted at the next lock. */
+export interface GarbageChunk {
+  rows: number;
+  /** Column kept empty in every inserted row. */
+  hole: number;
+}
 
 export interface Vec {
   /** Column, 0 = left edge. */
@@ -59,6 +66,8 @@ export interface GameState {
   lockMs: number;
   /** Successful grounded move/rotate resets used for the active piece. */
   lockResets: number;
+  /** Incoming garbage, inserted at the next lock (total rows capped). */
+  garbageQueue: GarbageChunk[];
   gameOver: boolean;
   /** Internal mulberry32 PRNG state (part of the deterministic state). */
   rngState: number;
@@ -86,4 +95,4 @@ export type GameEvent =
   | { type: 'levelUp'; level: number }
   | { type: 'hardDrop'; distance: number; points: number }
   | { type: 'hold'; held: PieceType }
-  | { type: 'gameOver'; reason: 'spawnCollision' | 'lockOut' };
+  | { type: 'gameOver'; reason: 'spawnCollision' | 'lockOut' | 'overflow' };

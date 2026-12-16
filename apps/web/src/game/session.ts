@@ -7,6 +7,8 @@ import {
   type GameState,
 } from '@tetris/engine';
 
+import { KeyRepeat, type HorizontalDir } from './keyRepeat.js';
+
 /**
  * Phase 3 input policy (presentation layer only — the engine stays
  * frame/device-independent, see docs/ARCHITECTURE.md §7):
@@ -18,7 +20,6 @@ export const ARR_MS = 33;
 export const MAX_FRAME_MS = 100;
 
 export type Phase = 'idle' | 'playing' | 'paused' | 'gameover';
-type Direction = 'left' | 'right';
 
 export interface SessionOptions {
   /** Injectable for tests; defaults to a random uint32 seed per run. */
@@ -27,7 +28,7 @@ export interface SessionOptions {
   onGameOver?: (state: GameState) => void;
 }
 
-const DIR_ACTION: Record<Direction, GameAction> = { left: 'moveLeft', right: 'moveRight' };
+const DIR_ACTION: Record<HorizontalDir, GameAction> = { left: 'moveLeft', right: 'moveRight' };
 
 /**
  * Single-player session: owns one engine GameState plus phase/input/loop state.
@@ -47,10 +48,7 @@ export class GameSession {
   #lastNow: number | null = null;
   #gameOverNotified = false;
 
-  readonly #heldDirs = new Set<Direction>();
-  #activeDir: Direction | null = null;
-  #dasStart = 0;
-  #nextRepeatAt = 0;
+  readonly #keyRepeat = new KeyRepeat(DAS_MS, ARR_MS);
   readonly #heldCodes = new Set<string>();
 
   constructor(options: SessionOptions = {}) {
@@ -157,10 +155,10 @@ export class GameSession {
     return true;
   }
 
-  keyUp(code: string): void {
+  keyUp(code: string, nowMs: number = performance.now()): void {
     this.#heldCodes.delete(code);
-    if (code === 'ArrowLeft') this.#releaseDirection('left');
-    if (code === 'ArrowRight') this.#releaseDirection('right');
+    if (code === 'ArrowLeft') this.#releaseDirection('left', nowMs);
+    if (code === 'ArrowRight') this.#releaseDirection('right', nowMs);
     if (code === 'ArrowDown' && this.phase === 'playing') applyAction(this.state, 'softDropOff');
   }
 
@@ -187,47 +185,26 @@ export class GameSession {
     return applyAction(this.state, action);
   }
 
-  #pressDirection(dir: Direction, nowMs: number): void {
-    if (this.phase !== 'playing' || this.#heldDirs.has(dir)) return;
-    this.#heldDirs.add(dir);
-    this.#activeDir = dir;
-    this.#dasStart = nowMs;
-    this.#nextRepeatAt = nowMs + DAS_MS;
-    this.#act(DIR_ACTION[dir]); // immediate first step
+  #pressDirection(dir: HorizontalDir, nowMs: number): void {
+    if (this.phase !== 'playing') return;
+    if (this.#keyRepeat.press(dir, nowMs)) this.#act(DIR_ACTION[dir]); // immediate first step
   }
 
-  #releaseDirection(dir: Direction, nowMs = performance.now()): void {
-    this.#heldDirs.delete(dir);
-    if (this.#activeDir !== dir) return;
-    const other: Direction = dir === 'left' ? 'right' : 'left';
-    if (this.#heldDirs.has(other) && this.phase === 'playing') {
-      // Fall back to the still-held direction: immediate step + fresh DAS.
-      this.#activeDir = other;
-      this.#dasStart = nowMs;
-      this.#nextRepeatAt = nowMs + DAS_MS;
-      this.#act(DIR_ACTION[other]);
-    } else {
-      this.#activeDir = null;
-    }
+  #releaseDirection(dir: HorizontalDir, nowMs: number): void {
+    const fallback = this.#keyRepeat.release(dir, nowMs);
+    if (fallback !== null && this.phase === 'playing') this.#act(DIR_ACTION[fallback]);
   }
 
   #processAutoRepeat(nowMs: number): void {
-    const dir = this.#activeDir;
-    if (dir === null || !this.#heldDirs.has(dir) || nowMs < this.#dasStart + DAS_MS) return;
-    let guard = 0;
-    while (nowMs >= this.#nextRepeatAt && guard < 20) {
+    this.#keyRepeat.tick(nowMs, (dir) => {
       this.#act(DIR_ACTION[dir]);
-      this.#nextRepeatAt += ARR_MS;
-      guard += 1;
-      if (this.phase !== 'playing') break;
-    }
-    if (guard >= 20) this.#nextRepeatAt = nowMs + ARR_MS;
+      return this.phase === 'playing';
+    });
   }
 
   #clearHeldInput(): void {
-    this.#heldDirs.clear();
+    this.#keyRepeat.clear();
     this.#heldCodes.clear();
-    this.#activeDir = null;
   }
 
   #checkGameOver(): void {

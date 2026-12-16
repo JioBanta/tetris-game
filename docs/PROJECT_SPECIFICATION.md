@@ -34,11 +34,19 @@ a private room is joined via a shareable link or unique room code.
 
 - Dark-themed, arcade-inspired, polished interface.
 - Clear controls; responsive gameplay (60fps-fixed-timestep decoupled rendering).
-- Desktop keyboard controls and mobile touch controls (scheme decided in Phase 6).
+- Desktop keyboard controls and mobile touch controls: an on-screen CGA deck on
+  touch devices with move left/right (DAS/ARR on hold), rotate CW/CCW, soft drop,
+  hard drop, and hold, supporting multi-touch, long presses, input cancellation,
+  orientation changes, and no browser scroll/zoom during play — in both single-
+  and multiplayer modes. This is the approved Phase 6 scheme.
 - Responsive layout for desktop and mobile viewports.
 
 ## 5. Out of Scope (Phase 1–9 MVP unless explicitly approved later)
 
+- T-spin detection/scoring and other advanced scoring extensions: not in the
+  approved MVP scope. The engine implements guideline line/soft/hard-drop/combo/
+  back-to-back scoring only; multiplayer attack tables likewise have no T-spin
+  bonus. Revisit post-MVP (see `ARCHITECTURE.md` §12).
 - User accounts, authentication, profiles, friends lists.
 - Public matchmaking / ranked ladders / global leaderboards.
 - More than 2 players per room; bots/AI opponents.

@@ -1,5 +1,9 @@
 import type {
   ClientToServerEvents,
+  GameAction,
+  MatchEndInfo,
+  MatchSnapshot,
+  MatchStartInfo,
   MpError,
   Result,
   RoomSnapshot,
@@ -67,14 +71,24 @@ export class MultiplayerClient {
   #room: RoomSnapshot | null = null;
 
   readonly #onRoom: (room: RoomSnapshot | null) => void;
-  readonly #onMatchStart: (info: { seed: number; startedAt: number }) => void;
+  readonly #onMatchStart: (info: MatchStartInfo) => void;
+  readonly #onMatchSnapshot: (snapshot: MatchSnapshot) => void;
+  readonly #onMatchEnd: (result: MatchEndInfo) => void;
+  readonly #onReconnected?: (room: RoomSnapshot) => void;
 
   constructor(options: {
     onRoom: (room: RoomSnapshot | null) => void;
-    onMatchStart: (info: { seed: number; startedAt: number }) => void;
+    onMatchStart: (info: MatchStartInfo) => void;
+    onMatchSnapshot: (snapshot: MatchSnapshot) => void;
+    onMatchEnd: (result: MatchEndInfo) => void;
+    /** Called after a temporary socket interruption was auto-resumed. */
+    onReconnected?: (room: RoomSnapshot) => void;
   }) {
     this.#onRoom = options.onRoom;
     this.#onMatchStart = options.onMatchStart;
+    this.#onMatchSnapshot = options.onMatchSnapshot;
+    this.#onMatchEnd = options.onMatchEnd;
+    this.#onReconnected = options.onReconnected;
   }
 
   connect(): Promise<void> {
@@ -94,6 +108,8 @@ export class MultiplayerClient {
       this.#onRoom(null);
     });
     socket.on('mp:matchStart', (info) => this.#onMatchStart(info));
+    socket.on('mp:matchSnapshot', (snapshot) => this.#onMatchSnapshot(snapshot));
+    socket.on('mp:matchEnd', (result) => this.#onMatchEnd(result));
     socket.on('mp:error', (error: MpError) => {
       if (error.code === 'INVALID_SESSION') {
         writeSession(null);
@@ -101,10 +117,47 @@ export class MultiplayerClient {
       }
     });
 
+    // Reconnecting after a transport drop yields a brand new socket id, so
+    // the seat must be re-claimed with the stored token before play continues.
+    let connectCount = 0;
+    socket.on('connect', () => {
+      connectCount += 1;
+      if (connectCount > 1) void this.#resumeAfterReconnect(socket);
+    });
+
     return new Promise((resolve, reject) => {
       socket.once('connect', () => resolve());
       socket.once('connect_error', (error) => reject(error));
     });
+  }
+
+  async #resumeAfterReconnect(
+    socket: Socket<ServerToClientEvents, ClientToServerEvents>,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      if (this.#socket !== socket || !socket.connected) return;
+      const saved = readSession();
+      if (saved === null) return;
+      const result = await this.#request<SessionInfo>('mp:resume', saved);
+      if (result.ok) {
+        this.#room = result.room;
+        this.#onRoom(result.room);
+        this.#onReconnected?.(result.room);
+        return;
+      }
+      if (
+        result.error.code === 'ROOM_NOT_FOUND' ||
+        result.error.code === 'INVALID_SESSION' ||
+        result.error.code === 'ROOM_STARTED'
+      ) {
+        writeSession(null);
+        this.#room = null;
+        this.#onRoom(null);
+        return;
+      }
+      // Transient failure (e.g. ack timed out): retry shortly while connected.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
 
   async createRoom(): Promise<Result<SessionInfo>> {
@@ -132,6 +185,17 @@ export class MultiplayerClient {
 
   async setReady(ready: boolean): Promise<Result<Record<string, never>>> {
     return this.#request('mp:ready', { ready });
+  }
+
+  /** Fire-and-forget gameplay input; the server validates sequencing. */
+  sendInput(seq: number, action: GameAction): void {
+    const socket = this.#socket;
+    if (socket === null || !socket.connected) return;
+    socket.emit('mp:input', { seq, action });
+  }
+
+  async requestRematch(): Promise<Result<Record<string, never>>> {
+    return this.#request('mp:rematch');
   }
 
   get room(): RoomSnapshot | null {
@@ -176,7 +240,16 @@ export class MultiplayerClient {
       } as Result<TPayload>);
     }
     return new Promise((resolve) => {
-      const ack: Ack<TPayload> = (result) => resolve(result);
+      const timer = setTimeout(() => {
+        resolve({
+          ok: false,
+          error: { code: 'BAD_REQUEST', message: 'Server did not respond.' },
+        } as Result<TPayload>);
+      }, 8000);
+      const ack: Ack<TPayload> = (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
       (socket.emit as (event: string, ...args: unknown[]) => void)(event, ...args, ack);
     });
   }

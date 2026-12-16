@@ -93,8 +93,9 @@ Files: `types.ts` (state/geometry), `pieces.ts` (shapes, SRS rotations/kicks),
   15 resets per piece (prevents infinite stall, allows floor play).
 - **Scoring (guideline):** lines `[0,100,300,500,800] × level` (level before the
   clear); soft drop 1/cell; hard drop 2/cell; combo bonus `50 × (streak−1) × level`;
-  back-to-back Tetris clears ×1.5. **T-spin detection/scoring is deferred** (Phase 5
-  competitive tuning) and is not claimed in Phase 2.
+  back-to-back Tetris clears ×1.5. **T-spin detection/scoring is not in the approved
+  MVP scope** (revisited post-MVP; §12) — neither engine scoring nor the multiplayer
+  attack table has a T-spin bonus, and no code or test claims one.
 - **Input model:** the engine exposes discrete actions (`moveLeft`, `rotateCw`,
   `hardDrop`, `hold`, `softDropOn/Off`, …). DAS/ARR key-repeat belongs to the Phase 3
   input layer (recommended defaults there: DAS 150ms, ARR ~33ms), keeping the engine
@@ -128,7 +129,7 @@ Files: `types.ts` (state/geometry), `pieces.ts` (shapes, SRS rotations/kicks),
   per restart (presentation-layer concern; engine determinism is unaffected).
 - **Responsive:** board-first layout on narrow viewports (panels below), board sized
   against viewport height so the play field fits without scrolling; touch controls
-  are Phase 6 scope.
+  shipped in Phase 6 (see §12).
 
 ## 10. Multiplayer Infrastructure Decisions (Phase 4, implemented)
 
@@ -167,6 +168,94 @@ factory (`app.ts` — HTTP + static + Socket.IO, used by both `index.ts` and tes
   handlers are disabled outside SP mode, so the existing experience is unchanged
   (verified by e2e). Dev/test backend port is configurable (`PORT`,
   `MP_SERVER_PORT` through the Vite proxy) to avoid host port collisions.
+
+## 11. Competitive Gameplay Decisions (Phase 5, implemented)
+
+- **Authoritative simulation**: server `Match` (`apps/server/src/match.ts`) owns both
+  engine `GameState`s and advances fixed 50ms ticks (20Hz). Clients predict locally
+  (`apps/web/src/mp/match.ts`): inputs apply immediately, then each 10Hz snapshot
+  replaces state and replays unacknowledged inputs (`seq > lastInputSeq`). Clients
+  never report scores, boards, garbage, or results; those come only from server
+  snapshots/`mp:matchEnd`.
+- **Input integrity**: `mp:input {seq, action}` is fire-and-forget; the server
+  accepts strictly increasing positive integer `seq` per player and a fixed action
+  whitelist. Duplicates, stale sequences, malformed payloads, non-seated senders,
+  pre-start and post-end inputs are ignored (no throw, no state change). Flood guard:
+  120 inputs/rolling second per player. Soft-drop on/off and DAS/ARR repeats are
+  ordinary sequenced actions.
+- **Garbage rules**: line clears send `[0,0,1,2,4]` rows for 1–4 lines, `+min(streak−1,3)`
+  combo bonus, `+1` for a back-to-back Tetris (from the engine's own events/state).
+  Outgoing attacks cancel your pending incoming garbage 1:1 first; the remainder
+  queues on the opponent (cap 8 rows). Incoming garbage is flushed into the player's
+  engine queue right after their next lock — **after** that lock's own clears have
+  been cancelled — and lands on the lock after that, so it never bisects a piece.
+  Hole columns come from a per-match seeded LCG (deterministic server-side). The
+  engine owns insertion/cancellation/overflow (`queueGarbage`, `cancelQueuedGarbage`;
+  at lock time the engine inserts whatever is already queued, after line clears and
+  before the next spawn; overflow above the buffer = top-out). Because the server
+  only flushes its Match queue *after* a lock completes, an attack never resolves on
+  the piece that is locking — exact timing in the garbage rules bullet above.
+- **Win conditions**: first top-out (spawn collision, lock-out, or garbage overflow)
+  loses; both in the same tick = draw. Forfeit: leaving mid-match, or a disconnected
+  seat past the 30s grace sweep, awards the opponent the win (`reason:'forfeit'`).
+  Leaving after the match ended is a normal leave.
+- **Match lifecycle**: both ready → `matchStart {seed, startAt, countdownMs}` →
+  countdown (default 3000ms, `MATCH_COUNTDOWN_MS` override) → ticks + snapshots →
+  `matchEnd {winnerId, reason, stats}` → room phase `matchEnd`. Both players request
+  `mp:rematch` → new seed, fresh countdown, new `Match`. Joins remain rejected
+  outside `lobby`. Mid-match resume replays `matchStart` + current snapshot (+
+  `matchEnd` if finished); a resumed socket rejoins live play.
+- **Client UI**: `MatchView` mirrors controller state into reactive `$state`
+  (`$state.raw` for snapshot objects to avoid proxy identity mismatches), renders
+  own board via the shared renderer and the opponent's compact board via
+  `drawMiniBoard`, shows YOU/OPPONENT stats, incoming-garbage counter, countdown
+  overlay, and VICTORY/DEFEAT/DRAW overlay with REMATCH/FORFEIT in the CGA cabinet
+  style. No pause in online play (competitive). Snapshots carry `activeType` for
+  colored opponent pieces.
+- **Cleanup/isolation**: per-room match timers are disposed on room close, rematch,
+  leave, and app close (`disposeAll`); match objects are keyed by room code and
+  inputs resolve the caller's seat first, so rooms/matches cannot cross-talk.
+- **Scalability note**: JSON snapshots (~2–4 KB) per player at 10Hz are trivial for
+  1v1 rooms on one Node process; tick processing is O(2 boards × 10×24 cells).
+
+## 12. Phase 6 Decisions (Integration, Reliability, Mobile, Performance)
+
+- **T-spin scope resolved**: not in the approved MVP (`PROJECT_SPECIFICATION.md` §5).
+  Deferred notes in Phase 2/5 docs are superseded; no T-spin logic exists anywhere.
+- **Garbage timing clarified** (§7/§11): one engine insert point (lock step, after
+  clears, before spawn); server Match queue flushes only after a lock, so attacks
+  sent before lock N can be cancelled by N's clears, are flushed after N, and are
+  inserted at lock N+1. Docs and code now describe the same sequence.
+- **Shared DAS/ARR**: `apps/web/src/game/keyRepeat.ts` (`KeyRepeat`) owns held-direction
+  timing; `GameSession` and `MatchController` both delegate to it (no duplicated
+  timing policy). `pointerKeys.ts` maps touch pointer ids → key codes (multi-touch,
+  one key per pointer, idempotent release).
+- **Touch controls**: `components/TouchControls.svelte` renders a CGA deck (move ◀ ▶,
+  rotate ↺ ↻, soft ▼, DROP, HOLD) shown via `(pointer: coarse), (hover: none)` in both
+  single-player (while playing) and multiplayer (live, not ended). Buttons emit the
+  same key codes as the keyboard (so menus/resume/repeat logic is identical), use
+  pointer events + `setPointerCapture` + `pointercancel`/`lostpointercapture` and
+  window-blur `releaseAll` (no stuck keys), `touch-action: none` (no scroll/zoom),
+  and keys shrink-to-fit so 7 keys fit 412px without overflow. Keyboard layout is
+  untouched (deck hidden on fine pointers).
+- **Reconnect/reliability hardening** (integration review fixes): the web client
+  now auto-resumes the stored session after a socket reconnect (bounded retries on
+  transient failures, clears on definitive errors) and ack calls time out after 8s;
+  `MatchController` syncs its input sequence from `snapshot.self.lastInputSeq` (fixes
+  inputs being ignored after reload/resume), ignores stale snapshots (tick guard),
+  and exposes `resendPending` for unacknowledged local inputs (called on reconnect);
+  Lobby `onMatchStart` is idempotent by match key (`seed:startAt`) so replayed starts
+  cannot wipe live predictive state. Server seat-hold window is configurable via
+  `RECONNECT_GRACE_MS` (default 30s; e2e uses 6s + 400ms sweep) — behavior unchanged
+  in production defaults.
+- **Reconciliation strategy** kept (authoritative snapshots + action-replay pending
+  inputs); no architectural change was needed for the MVP — verified by a
+  deterministic simulated-latency/jitter model plus browser offline/refresh tests.
+- **Measurement tooling**: `scripts/measure-server.mjs` (engine/Match micro-bench,
+  snapshot size, concurrent-room stress, cleanup) and `scripts/measure-browser.mjs`
+  (frame cadence, JS heap across restarts/mode switches). Results recorded in
+  `PROGRESS.md`; environment: Windows, Intel i3-1115G4 (2C/4T), 15.8 GB RAM,
+  Node 24.22.1, Chromium 160.0.8195.19 headless.
 
 ## 9. Known Limitations
 

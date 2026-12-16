@@ -4,6 +4,8 @@
   import { RECONNECT_GRACE_MS, type RoomSnapshot } from '@tetris/protocol';
 
   import { MultiplayerClient, type StoredSession } from './client.js';
+  import { MatchController } from './match.js';
+  import MatchView from './MatchView.svelte';
 
   interface Props {
     /** Room code from a shared link (?room=CODE), pre-fills the join form. */
@@ -14,25 +16,54 @@
 
   let room = $state<RoomSnapshot | null>(null);
   let session = $state<StoredSession | null>(null);
-  let matchStarted = $state(false);
+  let matchActive = $state(false);
+  let rematchVoted = $state(false);
   let errorMessage = $state('');
   // Intentionally a one-time initial value from the shared link (?room=CODE).
   let joinCode = $state(untrack(() => initialCode).toUpperCase());
   let busy = $state(false);
   let copied = $state(false);
 
+  let controller = $state<MatchController | null>(null);
+
   const client = new MultiplayerClient({
     onRoom: (next) => {
       room = next;
       if (next === null) {
         session = null;
-        matchStarted = false;
+        matchActive = false;
+        rematchVoted = false;
+        controller = null;
       } else {
         session = client.savedSession;
       }
     },
-    onMatchStart: () => {
-      matchStarted = true;
+    onMatchStart: (info) => {
+      if (controller === null) {
+        const myId = client.savedSession?.playerId;
+        if (myId === undefined) return;
+        controller = new MatchController({
+          myId,
+          sendInput: (seq, action) => client.sendInput(seq, action),
+        });
+      }
+      // A replayed matchStart for the same match (resume/reconnect) must not
+      // reset live predictive state; only a genuinely new match re-begins.
+      const key = `${info.seed}:${info.startAt}`;
+      if (controller.matchKey !== key) controller.begin(info);
+      rematchVoted = false;
+      matchActive = true;
+    },
+    onMatchSnapshot: (snapshot) => {
+      controller?.onSnapshot(snapshot);
+    },
+    onMatchEnd: (result) => {
+      controller?.setResult(result);
+      rematchVoted = false;
+    },
+    onReconnected: () => {
+      // Re-send any local inputs the server never confirmed before the drop.
+      controller?.resendPending((seq, action) => client.sendInput(seq, action));
     },
   });
 
@@ -83,7 +114,7 @@
   function handleCreate(): void {
     void withBusy(async () => {
       await client.connect();
-      matchStarted = false;
+      matchActive = false;
       const result = await client.createRoom();
       if (!result.ok) errorMessage = describeError(result.error.code, result.error.message);
       else session = client.savedSession;
@@ -93,7 +124,7 @@
   function handleJoin(codeInput = joinCode): void {
     void withBusy(async () => {
       await client.connect();
-      matchStarted = false;
+      matchActive = false;
       const result = await client.joinRoom(codeInput.trim().toUpperCase());
       if (!result.ok) errorMessage = describeError(result.error.code, result.error.message);
       else session = client.savedSession;
@@ -113,7 +144,16 @@
       await client.leaveRoom();
       room = null;
       session = null;
-      matchStarted = false;
+      matchActive = false;
+      controller = null;
+    });
+  }
+
+  function handleRematch(): void {
+    void withBusy(async () => {
+      const result = await client.requestRematch();
+      if (!result.ok) errorMessage = describeError(result.error.code, result.error.message);
+      else rematchVoted = true;
     });
   }
 
@@ -152,25 +192,14 @@
 </script>
 
 <div class="mp">
-  {#if matchStarted && room !== null}
-    <section class="card match" data-testid="mp-match-started">
-      <h2>Match ready</h2>
-      <p class="dim">
-        Both players are ready. Competitive gameplay and board synchronization arrive in Phase 5 —
-        the lobby and start signalling you are seeing is fully live.
-      </p>
-      <div class="players">
-        {#each room.players as player (player.id)}
-          <div class="player" data-testid="mp-player">
-            <span class:you={player.id === session?.playerId}>
-              {player.id === session?.playerId ? 'You' : 'Opponent'}
-            </span>
-            <span class="badge ready">Ready</span>
-          </div>
-        {/each}
-      </div>
-      <button onclick={handleLeave} data-testid="mp-leave">Leave match</button>
-    </section>
+  {#if matchActive && controller !== null && room !== null}
+    <MatchView
+      {controller}
+      {rematchVoted}
+      opponentPresent={room.players.length === 2}
+      onRematch={handleRematch}
+      onForfeit={handleLeave}
+    />
   {:else if room !== null && session !== null}
     <section class="card lobby">
       <h2>Private room</h2>
@@ -498,14 +527,5 @@
   button.primary:hover:not(:disabled) {
     background: #9ffcf8;
     color: var(--ink);
-  }
-
-  .match {
-    text-align: center;
-    align-items: stretch;
-  }
-
-  .match h2 {
-    justify-content: center;
   }
 </style>

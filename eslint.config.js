@@ -17,6 +17,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      // Measurement scripts run in Node but also pass browser callbacks to page.evaluate.
+      globals: { ...globals.node, ...globals.browser },
+    },
+  },
+  {
     files: ['**/*.svelte'],
     languageOptions: {
       parserOptions: {

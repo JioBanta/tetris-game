@@ -21,6 +21,11 @@ const COLORS: Record<PieceType, { base: string; light: string; dark: string }> =
 
 const BOARD_BG = '#07060c';
 const GRID_LINE = 'rgba(255, 92, 240, 0.07)';
+const GARBAGE_COLOR = { base: '#5a5d78', light: '#9a9db8', dark: '#2c2e40' };
+
+function colorsFor(type: PieceType | 'G'): { base: string; light: string; dark: string } {
+  return type === 'G' ? GARBAGE_COLOR : COLORS[type];
+}
 
 /** Square block with hard bevel highlights — 8-bit shading, no anti-aliasing tricks. */
 function drawCell(
@@ -28,10 +33,10 @@ function drawCell(
   x: number,
   y: number,
   cell: number,
-  type: PieceType,
+  type: PieceType | 'G',
   ghost = false,
 ): void {
-  const color = COLORS[type];
+  const color = colorsFor(type);
   const px = x * cell;
   const py = y * cell;
   const gap = Math.max(1, Math.round(cell * 0.05));
@@ -144,4 +149,77 @@ export function drawPreview(
     ctx.fillRect(px + gap, py + cell - gap - lip, cell - gap * 2, lip);
   }
   ctx.restore();
+}
+
+function colorFor(cell: string): { base: string; light: string; dark: string } | null {
+  if (cell === '.') return null;
+  if (cell === 'G') return GARBAGE_COLOR;
+  return COLORS[cell as PieceType] ?? null;
+}
+
+/**
+ * Compact board renderer for the opponent view: settled rows arrive from the
+ * server as strings ('.', piece letters, 'G') plus visible active cells.
+ */
+export function drawMiniBoard(
+  ctx: CanvasRenderingContext2D,
+  board: readonly string[],
+  activeCells: readonly { x: number; y: number }[] | null,
+  activeType: PieceType | null = null,
+): void {
+  const width = ctx.canvas.width;
+  const height = ctx.canvas.height;
+  const cols = board[0]?.length ?? 10;
+  const cell = Math.min(width / cols, height / board.length);
+
+  ctx.fillStyle = BOARD_BG;
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = GRID_LINE;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 1; x < cols; x += 1) {
+    ctx.moveTo(x * cell + 0.5, 0);
+    ctx.lineTo(x * cell + 0.5, height);
+  }
+  for (let y = 1; y < board.length; y += 1) {
+    ctx.moveTo(0, y * cell + 0.5);
+    ctx.lineTo(width, y * cell + 0.5);
+  }
+  ctx.stroke();
+
+  const paint = (px: number, py: number, type: PieceType | 'G'): void => {
+    const color = type === 'G' ? GARBAGE_COLOR : COLORS[type];
+    const gap = Math.max(1, Math.round(cell * 0.05));
+    const lip = Math.max(1, Math.round(cell * 0.16));
+    ctx.fillStyle = color.base;
+    ctx.fillRect(px + gap, py + gap, cell - gap * 2, cell - gap * 2);
+    ctx.fillStyle = color.light;
+    ctx.fillRect(px + gap, py + gap, cell - gap * 2, lip);
+    ctx.fillStyle = color.dark;
+    ctx.fillRect(px + gap, py + cell - gap - lip, cell - gap * 2, lip);
+  };
+
+  board.forEach((row, y) => {
+    for (let x = 0; x < row.length; x += 1) {
+      const color = colorFor(row[x] ?? '.');
+      if (color !== null) paint(x * cell, y * cell, row[x] === 'G' ? 'G' : (row[x] as PieceType));
+    }
+  });
+
+  if (activeCells !== null && activeType !== null) {
+    const color = COLORS[activeType];
+    const gap = Math.max(1, Math.round(cell * 0.05));
+    const lip = Math.max(1, Math.round(cell * 0.16));
+    for (const c of activeCells) {
+      if (c.y < 0 || c.y >= board.length || c.x < 0 || c.x >= cols) continue;
+      const px = c.x * cell;
+      const py = c.y * cell;
+      ctx.fillStyle = color.base;
+      ctx.fillRect(px + gap, py + gap, cell - gap * 2, cell - gap * 2);
+      ctx.fillStyle = color.light;
+      ctx.fillRect(px + gap, py + gap, cell - gap * 2, lip);
+      ctx.fillStyle = color.dark;
+      ctx.fillRect(px + gap, py + cell - gap - lip, cell - gap * 2, lip);
+    }
+  }
 }

@@ -29,6 +29,35 @@
 
 - One smoke test proving the workspace resolves `@tetris/engine` and exports its
   version (no gameplay logic exists yet).
+- Phase 6 adds unit tests: `keyRepeat.test.ts` (shared DAS/ARR: takeover, fallback,
+  release, cap), `pointerKeys.test.ts` (multi-touch key ownership, duplicate ids,
+  releaseAll), `mp/match.test.ts` (controller: countdown gating, sequencing after
+  resume, snapshot reconciliation + pending replay, stale snapshot guard,
+  resendPending, DAS repeat sequencing, and a **simulated latency/jitter model** —
+  scripted FIFO transports with jittered delays driving the real engine on both
+  sides to prove convergence and exactly-once application). Playwright adds
+  `e2e/mobile.spec.ts` (Pixel 7 touch: taps, CDP press-and-hold with DAS, two-finger
+  simultaneous touch, orientation change, no-scroll, desktop deck hidden, MP touch
+  match via shared link) and `e2e/reliability.spec.ts` (refresh mid-game with
+  sequence-sync regression, refresh at result, offline interruption auto-resume,
+  grace-expiry forfeit) with `RECONNECT_GRACE_MS=6000`/`SWEEP_INTERVAL_MS=400`.
+- **Measurement scripts** (not pass/fail gates): `scripts/measure-server.mjs`
+  (engine/Match micro-benchmarks, snapshot size, 10-room/20-client stress with
+  cleanup assertions) and `scripts/measure-browser.mjs` (frame cadence, JS heap after
+  restarts/mode switches). Results are recorded in `PROGRESS.md` with environment specs.
+- **Verification taxonomy** used in `PROGRESS.md`: automated (tests/scripts),
+  manual (screenshots/code review), simulated (fake clock, simulated latency/jitter
+  model, browser offline emulation), and untested/not covered — kept distinct.
+- Phase 5 adds `apps/server/src/match.test.ts` (15 tests: input validation,
+  duplicate/out-of-order sequences, pre-start/post-end isolation, seed determinism,
+  gravity ticks, Tetris/combo attack sizing, cancellation 1:1, garbage insertion with
+  deterministic hole, top-out/draw/forfeit, snapshot shape) and engine garbage tests
+  (`engine.test.ts`: queue cap, cancel, lock insertion, overflow top-out, holes).
+  `mp.test.ts` gains real-Socket.IO competitive cases (sequenced inputs + duplicate/
+  malformed inertness, server-computed garbage streamed to opponent, matchEnd +
+  rematch new seed, forfeit on leave). Playwright gains `e2e/competitive.spec.ts`
+  (three two-context scenarios: full match through VICTORY/DEFEAT and rematch, forfeit
+  win, concurrent inputs) with `MATCH_COUNTDOWN_MS=800` for speed.
 - Phase 4 adds server tests: `rooms.test.ts` (fake-clock lifecycle: capacity,
   case-insensitive codes, ready→start gating, host migration, leave/close, grace
   window boundaries, forged/duplicate/expired resume, idle TTL, code uniqueness)

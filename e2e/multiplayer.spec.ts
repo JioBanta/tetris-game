@@ -52,8 +52,9 @@ test('full invite flow: create → share link → join → ready → synchronize
 
   // Both players ready → synchronized match start on both clients.
   await guest.page.getByTestId('mp-ready').click();
-  await expect(host.page.getByTestId('mp-match-started')).toBeVisible();
-  await expect(guest.page.getByTestId('mp-match-started')).toBeVisible();
+  await expect(host.page.getByTestId('mp-match')).toBeVisible();
+  await expect(guest.page.getByTestId('mp-match')).toBeVisible();
+  await expect(host.page.getByTestId('mp-countdown')).toBeVisible();
 
   await host.context.close();
   await guest.context.close();
