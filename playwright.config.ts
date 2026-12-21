@@ -26,7 +26,7 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         PORT: '3900',
-        MATCH_COUNTDOWN_MS: '800',
+        MATCH_COUNTDOWN_MS: '1500',
         // Short grace/sweep so browser tests can exercise reconnect + forfeit.
         RECONNECT_GRACE_MS: '6000',
         SWEEP_INTERVAL_MS: '400',

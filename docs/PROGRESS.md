@@ -171,6 +171,93 @@ supersede them with a new dated entry.)_
   `format:check` ✅; mobile SP/MP touch screenshots visually inspected (deck fits,
   labels clipped→fixed→fits; landscape MP deck readable; CGA style preserved).
 
+- 2026-12-16 — Phase 7 implemented: audit (`scripts/audit-screens.mjs`, 11 states,
+  before/after in `test-results/audit-*`) → presentation-only feedback
+  (`game/feedback.ts` cues/queue, `game/sound.ts` Web Audio blips + persisted mute,
+  `drainEvents()` on `GameSession`/`MatchController`), in-board cue/flash layers,
+  SFX ON/OFF toggle, idle/pause/game-over copy (keyboard/touch hints, pause resume
+  hint, run summary), MP incoming-garbage + opponent-reconnecting banners with
+  sounds, centered MP match layout (`max-width:780px`, opponent board capped
+  `min(260px,30dvh)`), 2-row touch deck grid (~90px keys), compact mobile hold,
+  empty idle board preview, ARIA/status improvements, `e2e/ui-polish.spec.ts`.
+  Engine/server/protocol untouched.
+- 2026-12-16 — Phase 7 defects found & fixed: (1) **real race**: a match ending
+  before the first snapshot reached a client (forfeit during countdown) showed
+  DEFEAT to the winner because VICTORY compared against snapshot-derived `me`;
+  root cause isolated with deterministic reasoning + inspection of a failed e2e
+  (result text "You left the match." with me null); fix uses immutable
+  `controller.myId` + `matchEnd.stats` fallback; deterministic regression e2e
+  'forfeit before the first snapshot still resolves VICTORY' added and passing;
+  (2) during implementation three paste slips (wrong `letter-spacing` values for
+  `.btn`/`.banner`, stray placeholder conditions in the banner block, a
+  `state_referenced_locally` warning on `controller.myId`) were caught by
+  typecheck/lint/review and corrected before verification.
+- 2026-12-16 — Final Phase 7 gates: `npm run lint` ✅, `npm run typecheck` ✅
+  (svelte-check 0 errors / 0 warnings), `npm test` ✅ **123/123** across 12 files
+  (+9 vs Phase 6: feedback 5, sound 2, session drain 1, match drain 1),
+  `npm run build` ✅ (web JS 136.87 kB / gzip 46.48 kB, CSS 20.42 kB / gzip 3.95 kB),
+  `npm run test:e2e` ✅ **29/29** (1.9m; +4: 3 `ui-polish` + pre-snapshot forfeit;
+  competitive+reliability also 16/16 over 2 repeats after the race fix),
+  audit-after screenshots: 0 page errors, desktop idle/MP-match/mobile-playing
+  visually inspected before & after, `format:check` ✅. Perf rerun:
+  frame cadence avg 16.61 ms / p95 16.7 / max 16.8 (60 fps); JS heap
+  2,468→2,806 KB after 20 restarts+mode switches; server snapshot/tick code
+  unchanged this phase.
+
+- 2026-12-16 — Phase 8 audit executed: documents created `FINAL_ACCEPTANCE_REPORT.md`,
+  `REQUIREMENTS_TRACEABILITY.md`, `PERFORMANCE_REPORT.md`; new tests/tools:
+  `e2e/a11y.spec.ts` (axe), `scripts/scale-stress.mjs`, `scripts/endurance.mjs`,
+  `scripts/cross-browser-smoke.mjs`; Firefox 162 / WebKit 27.2 engines installed for smoke.
+- 2026-12-16 — Phase 8 defects found & fixed: (D1 High) server resume replayed a snapshot
+  before `match.started`, making a client refreshing during countdown think it was live
+  early and dropping its countdown inputs → resume now emits snapshot only once started;
+  `mp.test.ts` deterministic countdown-resume protocol test + reliability e2e refresh-during-
+  countdown; (D2 High) pre-snapshot forfeit showed DEFEAT to the winner (snapshot-derived
+  `me`) → fixed via immutable `controller.myId` + `matchEnd.stats` fallback, deterministic
+  e2e regression (repeats: competitive+reliability 16/16 ×2); (D3 Medium) axe serious
+  `label-content-name-mismatch` on SFX toggle → removed redundant `aria-label`, axe now
+  0 violations in all scanned states; (D4 Low) endurance script tick-sum invalid across
+  rematch replacement → metric fixed (raw JSON caveat documented); (D5 Low) unused import
+  in a11y spec; (D6 Low) prior-cycle flakes root-caused (identity race D2; Playwright tap
+  retry under layout shift) and regression-tested.
+- 2026-12-16 — Phase 8 measurements (env in `PERFORMANCE_REPORT.md`): scale-stress 1/5/10/
+  25/50 rooms active matches — ticks/room/s 16.0–16.2 (Windows 15.6 ms timer quantum;
+  nominal 20/s on Linux to verify in Phase 9), snapshots 16→812/s, bandwidth 42→2,137 KB/s,
+  elapsed p99 17.6→26.5 ms, RSS 62.7→98.8 MB, CPU ≤16.8% one core, 0 errors, cleanup 0/0.
+  15-min endurance (10 rooms + Chromium SP loop with 45 s mode switches/restarts):
+  463 matches ended, ~453 rematches, 127,122 inputs, 143,122 snapshots (~371 MB JSON),
+  0 client/page errors, cleanup 0/0, RSS 129.8→100.3 MB (no upward trend), SP frames
+  constant 60 fps (avg 16.67 ms, p95 16.8, max 16.8), JS heap 2,640→3,148 KB post-GC.
+  Cross-browser smoke: chromium 160.0.8195.19 / firefox 162.0 / webkit 27.2 all pass,
+  0 errors. `npm audit`: 0 vulnerabilities (prod + full).
+- 2026-12-16 — Final Phase 8 gates: `npm run lint` ✅, `npm run typecheck` ✅ (svelte-check
+  0/0), `npm test` ✅ **124/124** (12 files; +1 resume-countdown protocol test), `npm run build` ✅
+  (JS 136.91 kB / gzip 46.50; CSS 20.42 kB / gzip 3.95), `npm run test:e2e` ✅ **33/33**
+  (1.7m: +3 axe, +1 countdown refresh), axe ✅ 0 violations, cross-browser smoke ✅ 3/3,
+  `npm audit` ✅ 0 vulns, `npm ls` clean, `format:check` ✅. Release readiness: **not yet
+  recommended for public deployment** — Phase 9 prerequisites open.
+
+- 2026-12-16 — Post-audit UX fix (D7, user-reported "I hear nothing"): SFX levels were
+  near-silent (gain 0.018–0.035 ≈ −32 dBFS) and the AudioContext was only lazily created
+  outside a user gesture. `sound.ts` now applies OUTPUT_BOOST ×3.5, exposes
+  `unlockAudio()`/`installAudioUnlock()` (first pointerdown/keydown unlocks the context),
+  resumes before scheduling, and the SFX toggle plays a confirmation tone when enabled.
+  Verified: `sound.test.ts` fake-AudioContext test (resume + peak > 0.05); new e2e
+  `ui-polish` test instrumenting Chromium `AudioContext` (oscillators scheduled after a
+  gesture, zero oscillators while muted, confirmation tone on re-enable). Gates: lint ✅,
+  typecheck 0/0 ✅, `npm test` **125/125**, `npm run build` ✅ (JS 137.35 kB / gzip 46.61;
+  CSS 20.42 / 3.95), `npm run test:e2e` **34/34** (2.3m), `format:check` ✅.
+
+- 2026-12-16 — Feature add (user request): synthesized background music. `game/music.ts`
+  schedules a 16-step chiptune loop (Am–F–C–G square arpeggio + triangle bass, ~111 BPM)
+  on the shared Web Audio context via lookahead scheduling (resyncs after throttled
+  background tabs); `MUSIC ON/OFF` toggle in the marquee persists separately
+  (`tetris.music.v1`, default off; starts on toggle gesture or first input if enabled).
+  Tests: `music.test.ts` (persistence + fake-AudioContext scheduling/stop, 2 tests) and
+  e2e `ui-polish` music test (real Chromium AudioContext: starts only while ON, persists).
+  Gates: lint ✅, typecheck 0/0 ✅, `npm test` **127/127** (13 files), build ✅ (JS ≈138 kB),
+  `npm run test:e2e` **35/35**, `format:check` ✅.
+
 ## Known Risks & Unresolved Decisions
 
 - Free-tier hosting may sleep when idle (cold starts); provider chosen and
@@ -194,6 +281,22 @@ supersede them with a new dated entry.)_
   via `RECONNECT_GRACE_MS` override.
 - Snapshots at 10Hz carry full self-state JSON (~2.5 KB; fine for 1v1 rooms; would
   need delta/compression if scaled beyond small concurrent-room counts).
+- Phase 8 audit notes (full list in `FINAL_ACCEPTANCE_REPORT.md`): **not release-ready
+  until Phase 9 prerequisites close** — rate limiting/CORS/security headers/env validation/
+  structured logging/CI-scaling-model; **Windows timer quantum paces match ticks at ~16/s
+  wall-clock** (verify Linux 20 Hz in Phase 9); real WAN latency/loss, real-device mobile,
+  manual screen-reader pass, reduced-motion emulated assertions, full Firefox/WebKit suite,
+  and browser-forced garbage/cue/flash scenarios remain untested/unclosed; endurance raw
+  JSON keeps the invalid old tick-rate field (tool fixed; report explains).
+- Phase 7 notes: line-clear/level cue & flash rendering and the incoming-garbage
+  banner are unit-tested/code-reviewed and the presentation path ran error-free in
+  browser audits, but those exact transient states were **not forced in a browser
+  e2e scenario** (requires a scripted line clear / garbage attack in the UI);
+  no automated accessibility (axe) audit was run — ARIA/focus/reduced-motion were
+  code-reviewed and partly asserted via e2e; sounds are synthesized beeps with no
+  device/volume testing beyond headless Chromium; destructive actions
+  (restart/forfeit/leave) remain single-action by design to preserve approved
+  behavior and tests.
 
 ## Phase 2 — Core Tetris Engine
 
@@ -265,6 +368,37 @@ supersede them with a new dated entry.)_
 | Regression: SP, lobby, competitive suites | verified | 114/114 unit; 25/25 e2e |
 | **Phase 6 completion** | **verified complete** | All gates green (see log). Remaining untested corners listed under Known Risks. |
 
+## Phase 7 — UI/UX Refinement
+
+| Item | Status | Evidence |
+|---|---|---|
+| Browser audit of all states (desktop SP/MP + mobile portrait/landscape) | verified | `scripts/audit-screens.mjs` before/after runs (11 screens, 0 page errors); before screenshots inspected (idle/game-over/lobby/match/countdown/mobile) |
+| Visual refinement within CGA design (hierarchy, MP composition, fold clipping, compact mobile hold) | verified | After screenshots: MP match centered + rail/FORFEIT above fold; idle board empty; mobile deck 2-row grid ~90px keys |
+| Gameplay feedback: line-clear cues/flash, combo/level text, sounds | verified (logic unit-tested; browser cue/flash not forced visually in e2e) | `feedback.ts` + 5 tests, `sound.ts` + 2 tests, drain tests; in-board layers code-reviewed & rendered screenshot pass with 0 errors; **visual cue/flash state not forced in a browser scenario** |
+| Incoming garbage + opponent-reconnecting warnings | verified | `mp-opp-disconnected` asserted in grace-forfeit e2e before result; garbage banner rule `incomingGarbage > 0` code-reviewed (not forced in browser — requires line clear setup) |
+| SFX toggle + persistence | verified | `e2e/ui-polish.spec.ts` aria-pressed toggles + persists across reload; `sound.test.ts` storage round-trip/tolerance |
+| Control discoverability & copy (keyboard/touch hints, pause hint, run summary) | verified | `ui-polish.spec.ts` (desktop/mobile hints, paused hint); game-over summary asserted in `single-player.spec.ts` |
+| Accessibility (role=status overlays, aria-live lobby status, aria-pressed tabs/sfx, focus-visible, touch targets, reduced-motion) | verified (ARIA/focus code-reviewed + e2e attribute assertions; no automated axe audit) | `ui-polish.spec.ts`; CSS reduced-motion overrides; keys ≥58px tall |
+| Regression fix: result identity when match ends before first snapshot (real defect, root cause found) | verified | `MatchView` uses `controller.myId` + `matchEnd.stats` fallback; deterministic e2e forfeit-during-countdown → VICTORY; competitive+reliability specs 16/16 ×2 repeats |
+| Regression protection: engine/server/protocol unchanged; all prior suites green | verified | No engine/server/protocol edits in Phase 7; 123/123 unit, 29/29 e2e |
+| Performance impact | measured | Browser: avg 16.61 ms / p95 16.7 / max 16.8 per frame (60 fps, unchanged); heap 2,468→2,806 KB after 20 restarts+switches (was 2,459→2,725); bundle JS 136.87 kB (gzip 46.48), CSS 20.42 kB (gzip 3.95) |
+| **Phase 7 completion** | **verified complete** | All gates green (see log). Noted gaps above are explicitly simulated/not-forced, not claimed as browser-verified. |
+
+## Phase 8 — Final System Verification & Acceptance Audit
+
+| Item | Status | Evidence |
+|---|---|---|
+| Requirements traceability (all phases, discrepancies & gaps explicit) | verified | `docs/REQUIREMENTS_TRACEABILITY.md` (verified / partially verified / out-of-scope labels; T-spin recorded post-MVP enhancement) |
+| Cross-module integration audit (incl. no duplicate reconciliation feedback) | verified | `docs/FINAL_ACCEPTANCE_REPORT.md` §3, I1–I10; drainEvents replay-silent unit test; resume-during-countdown defect fixed + regression tests |
+| E2E acceptance journeys (previously unverified prioritized) | verified | 33/33 Playwright (1.7m): SP, lobby, competitive, mobile, reliability incl. refresh-during-countdown, axe, ui-polish; remaining non-browser-forced corners listed in report §5 |
+| Test quality audit | verified | Report §6: strengths, weaknesses, cycle fixes; no tests weakened/removed |
+| Performance/stress/endurance with actual measurements | verified (local, limits stated) | `docs/PERFORMANCE_REPORT.md`: micro-bench, 1–50 rooms scale-stress, 15-min endurance (463 matches, ~453 rematches, 0 errors, cleanup 0/0), browser frame/heap |
+| Accessibility (axe) & compatibility | verified (scanned states / smoke) | `e2e/a11y.spec.ts`: 0 violations after SFX aria fix; Chromium 160 / Firefox 162 / WebKit 27.2 smoke pass; real devices & full non-Chromium suite not tested |
+| Robustness/release review + Phase 9 prerequisites | verified | Report §8: rate limits, CORS, headers, env validation, observability, scaling model, CI/hosting, Linux pacing, verification debt |
+| Defects classified & fixed with regression tests | verified | D1 High (resume-countdown snapshot), D2 High (pre-snapshot result identity), D3 Medium (axe label mismatch), D4–D6 Low (tooling/slips/prior-cycle flakes) |
+| Final gates on final code | verified | lint ✅, typecheck 0/0 ✅, `npm test` **124/124**, `npm run test:e2e` **33/33**, build ✅ (JS 136.91 kB/gzip 46.50; CSS 20.42/3.95), `npm audit` 0 vulns, `npm ls` clean, `format:check` ✅ |
+| **Phase 8 completion** | **verified complete (local scope)** | **MVP accepted for local scope; NOT approved for public deployment** — close `FINAL_ACCEPTANCE_REPORT.md` §8 in Phase 9 |
+
 ## Future Phases
 
 | Phase | Status |
@@ -274,6 +408,50 @@ supersede them with a new dated entry.)_
 | 4 — Multiplayer infrastructure | ✅ verified complete 2026-12-14 |
 | 5 — Competitive multiplayer | ✅ verified complete 2026-12-16 |
 | 6 — Integration, reliability, mobile & performance | ✅ verified complete 2026-12-16 |
-| 7 — Integration stress & edge cases (fuzzing, reconnect storms) | not started |
-| 8 — Expanded end-to-end testing | not started |
-| 9 — Deployment readiness | not started |
+| 7 — UI/UX refinement | ✅ verified complete 2026-12-16 |
+| 8 — Final verification & acceptance audit | ✅ verified complete 2026-12-16 (local scope; release NOT yet recommended) |
+| 9 — Deployment readiness | not started (prerequisites in `FINAL_ACCEPTANCE_REPORT.md` §8) |
+
+- Audio refinement (post-Phase-8 scope): licensing review of user-listed assets (OpenGameArt 5 Chiptunes
+  CC0; Eric Skiff CC-BY 4.0 attribution; itch packs unverified ? not adopted) ? original procedural
+  direction. New `game/audio.ts` (shared context + master/music/sfx buses + `tetris.audio.v2` prefs),
+  rewritten `sound.ts` (19 soft synthesized SFX, noise transients, cooldowns, hardDrop/lock dedupe,
+  `renderSfx`/`playSoundAt`), rewritten `music.ts` (16-bar adaptive chiptune-synthwave, 5 crossfaded
+  layers, scenes menu/lobby/solo/versus + danger), `onAction` hooks on session/controller, AUDIO panel
+  (3 sliders + ADAPTIVE checkbox) in App, scene/danger wiring in App/Lobby/MatchView, countdown/GO ticks,
+  soft-drop row ticks. Tests: audio/sound/music unit (135/135), `e2e/audio.spec.ts` + updated
+  ui-polish (37/37 e2e), build JS 149.40 kB (gzip 50.45; +3.84 gzip), CSS 21.20/4.08, frames 16.53 ms
+  avg (60 fps), heap 2,619?2,864 KB. **Listening check not possible in headless environment � human
+  listening pass remains open** (documented in AUDIO_DESIGN �5). Docs: AUDIO_DESIGN.md, ARCHITECTURE �14,
+  PROJECT_SPECIFICATION �4, TESTING_STRATEGY audio bullet. No engine/server/protocol changes.
+
+- Audio dialog + HOLD note (user request): inline audio strip converted to a modal **Audio Settings dialog**
+  (`role="dialog"`, `aria-modal`, labelled, Escape / CLOSE ? / backdrop close, initial focus on MASTER,
+  focus restored to AUDIO; opening pauses solo play and sets `isAudioDialogOpen()` so MatchView ignores
+  keys while open; body scroll locked). Tests: extended `e2e/audio.spec.ts` (dialog role/name, focus,
+  solo pause behind dialog, Escape/close/backdrop) + `e2e/a11y.spec.ts` scans the open dialog (0 axe
+  violations); unit 135/135; full e2e **38/38** after raising e2e countdown window to 1500 ms and making
+  the competitive start helper wait for countdown *completion* instead of asserting the brief overlay
+  (fix for a slow-machine timing flake; countdown visibility remains asserted in reliability/a11y).
+  Build: JS 150.95 kB (gzip 50.98), CSS 22.17 kB (gzip 4.27). HOLD is the standard hold slot � empty
+  until C / touch HOLD is used; no code change.
+
+
+- Game-feel + soundtrack pass (user request: crisper, more engaging, better music; presentation only):
+  **Visuals** — new `game/fx.ts` (`BoardFx`, `BoardSnapshot`, pure `clearedRowsFor`/`collapseShifts`):
+  line-clear beams, colored particle bursts, stack-collapse easing (display only; engine timing untouched),
+  lock pulse, hard-drop streaks + dust, distance/lines-scaled screen shake, disabled under
+  `prefers-reduced-motion`. `render.ts`: bevel glint, glowing active piece, filled ghost, floor glow,
+  `rowOffset` hook. App/MatchView: danger pulse (stack high), game-over desaturate + delayed overlay, level-up
+  ring, score bump, GO! cue, blinking PRESS SPACE, button press feel (global CSS in `app.css`).
+  **Audio** — `music.ts` rewritten (Korobeiniki-based 32-bar arrangement, filtered voices, sidechain pump,
+  reverb/echo, level-driven tempo; see AUDIO_DESIGN §6), `audio.ts` limiter + reverb bus, `sound.ts`
+  line-count-scaled clears, pitch-climbing combos, `start` sound, lowpassed impact noise.
+  **Verification:** lint ✅, typecheck 0/0 ✅, unit **154/154** (was 135; new fx/musicMix tests + updated
+  music/sound tests), `npm run test:e2e` **38/38**, build ✅ (JS 150.95→162.89 kB, gzip 50.98→55.37; CSS
+  24.56 kB). Offline mix measurements in AUDIO_DESIGN §6; visual frames/screenshots reviewed manually in
+  headless Chromium. **Not verified:** by-ear musicality (headless), real-device touch performance of the
+  particle layer, multiplayer visual effects in a live 2-browser match beyond the existing e2e (which pass).
+  Tooling note: with Node 24.22.1, `npx vitest run` fails at suite load for *every* file (pre-existing,
+  unrelated to this work: "Cannot read properties of undefined (reading 'config')"); `--pool=vmThreads`
+  runs all tests. Repo config left unchanged.

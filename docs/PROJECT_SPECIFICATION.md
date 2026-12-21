@@ -40,6 +40,12 @@ a private room is joined via a shareable link or unique room code.
   orientation changes, and no browser scroll/zoom during play — in both single-
   and multiplayer modes. This is the approved Phase 6 scheme.
 - Responsive layout for desktop and mobile viewports.
+- Audio: refined synthesized SFX (move/rotate/soft-drop/lock/hard-drop/hold/spawn/clear/Tetris/combo/level/garbage/countdown/result), adaptive layered background music (menu/lobby/solo/versus/danger) and AUDIO panel (master/music/SFX volumes + adaptive toggle) with persisted prefs � original procedural Web Audio, no external assets (see docs/AUDIO_DESIGN.md).
+- Presentation feedback: line-clear/score/combo/level cues and board flash,
+  incoming-garbage and opponent-reconnecting warnings during multiplayer,
+  countdown/result feedback, and optional lightweight retro sound effects with a
+  persistent SFX ON/OFF toggle (Phase 7). These are cosmetic only and never feed
+  back into game state; reduced-motion preferences are respected.
 
 ## 5. Out of Scope (Phase 1–9 MVP unless explicitly approved later)
 

@@ -1,4 +1,11 @@
-import { applyAction, createGame, update, type GameAction, type GameState } from '@tetris/engine';
+import {
+  applyAction,
+  createGame,
+  update,
+  type GameAction,
+  type GameEvent,
+  type GameState,
+} from '@tetris/engine';
 import type {
   MatchEndInfo,
   MatchSnapshot,
@@ -32,6 +39,9 @@ export interface MatchControllerOptions {
  *   server's snapshot/result events.
  */
 export class MatchController {
+  /** Presentation hook for accepted local actions (move/rotate sounds); never server-driven. */
+  onAction?: (action: GameAction, info: { moved: boolean; rotated: boolean }) => void;
+
   state: GameState;
   me: PlayerPublicState | null = null;
   opponent: PlayerPublicState | null = null;
@@ -41,6 +51,11 @@ export class MatchController {
 
   readonly #myId: string;
   readonly #sendInput: (seq: number, action: GameAction) => void;
+
+  /** This client's own player id (known before any snapshot arrives). */
+  get myId(): string {
+    return this.#myId;
+  }
   readonly #keyRepeat = new KeyRepeat(MATCH_DAS_MS, MATCH_ARR_MS);
 
   #seq = 0;
@@ -51,6 +66,8 @@ export class MatchController {
   #matchKey: string | null = null;
 
   readonly #heldCodes = new Set<string>();
+  /** Local predicted events since the last drain (presentation feedback only). */
+  #events: GameEvent[] = [];
 
   constructor(options: MatchControllerOptions) {
     this.#myId = options.myId;
@@ -78,7 +95,20 @@ export class MatchController {
     this.#seq = 0;
     this.#pending = [];
     this.#lastSnapshotTick = -1;
+    this.#events = [];
     this.#clearHeld();
+  }
+
+  /** Drain locally predicted events since the last call (never from snapshot replay). */
+  drainEvents(): GameEvent[] {
+    const events = this.#events;
+    this.#events = [];
+    return events;
+  }
+
+  #record(events: GameEvent[]): void {
+    for (const event of events) this.#events.push(event);
+    if (this.#events.length > 100) this.#events.splice(0, this.#events.length - 100);
   }
 
   onSnapshot(snapshot: MatchSnapshot): void {
@@ -130,7 +160,7 @@ export class MatchController {
     const dt = Math.min(Math.max(now - this.#lastNow, 0), MAX_FRAME_MS);
     this.#lastNow = now;
     this.#processAutoRepeat(now);
-    update(this.state, dt);
+    this.#record(update(this.state, dt));
   }
 
   keyDown(code: string, now: number): boolean {
@@ -190,7 +220,17 @@ export class MatchController {
   }
 
   #act(action: GameAction): void {
-    applyAction(this.state, action);
+    const beforeX = this.state.active?.x;
+    const beforeY = this.state.active?.y;
+    const beforeRot = this.state.active?.rotation;
+    this.#record(applyAction(this.state, action));
+    if (this.onAction !== undefined) {
+      const after = this.state.active;
+      this.onAction(action, {
+        moved: beforeX !== after?.x || beforeY !== after?.y,
+        rotated: beforeRot !== after?.rotation,
+      });
+    }
     this.#seq += 1;
     this.#pending.push({ seq: this.#seq, action });
     this.#sendInput(this.#seq, action);

@@ -41,6 +41,33 @@
   match via shared link) and `e2e/reliability.spec.ts` (refresh mid-game with
   sequence-sync regression, refresh at result, offline interruption auto-resume,
   grace-expiry forfeit) with `RECONNECT_GRACE_MS=6000`/`SWEEP_INTERVAL_MS=400`.
+- Phase 7 adds unit tests `game/feedback.test.ts` (line-clear/combo/level cue
+  text mapping, queue TTL/order/cap/clear) and `game/sound.test.ts` (mute
+  persistence + tolerant storage), plus event-drain tests in `session.test.ts` and
+  `mp/match.test.ts` (key actions once; snapshot replay silent). Playwright adds
+  `e2e/ui-polish.spec.ts` (keyboard/touch hints, SFX toggle persistence,
+  paused-resume hint), a deterministic regression test for a match ending before
+  the first snapshot (`reliability.spec.ts` forfeit-during-countdown → VICTORY),
+  an opponent-reconnecting banner assertion before grace forfeit, and a game-over
+  run-summary assertion. `scripts/audit-screens.mjs <outDir>` captures 11 audit
+  screenshots (desktop SP/MP lifecycle + mobile portrait/landscape) and reports
+  page errors; used before/after the refinement (outputs gitignored under
+  `test-results/audit-*`).
+- Phase 8 audit adds: `e2e/a11y.spec.ts` (axe WCAG 2.0/2.1 A+AA scans of SP idle/playing/
+  paused, MP join/lobby/countdown/match/result, mobile idle/playing; serious/critical fail
+  the build), deterministic protocol test for resume-during-countdown (`mp.test.ts` on a
+  dedicated 700 ms-countdown app) and browser refresh-during-countdown (`reliability.spec.ts`);
+  `scripts/scale-stress.mjs` (1/5/10/25/50 rooms, active matches, tick cadence, event-loop
+  delay, CPU/RSS, bandwidth, cleanup); `scripts/endurance.mjs` (15-minute run: 10 rooms with
+  auto-rematch churn + headless Chromium SP loop with mode switches, per-minute frames/heap);
+  `scripts/cross-browser-smoke.mjs` (Chromium/Firefox/WebKit functional smoke). Test-quality
+  review findings and remaining explicitly-untested scenarios are recorded in
+  `docs/FINAL_ACCEPTANCE_REPORT.md` §5–§6; the full requirement→test mapping is in
+  `docs/REQUIREMENTS_TRACEABILITY.md`.
+- Post-Phase-8 sound fix adds: `sound.test.ts` fake-AudioContext test (resume called,
+  oscillator started, peak gain > 0.05) and `ui-polish.spec.ts` e2e instrumentation of
+  real Chromium `AudioContext` (oscillators scheduled after a gesture, none while muted,
+  confirmation tone when re-enabling SFX). Totals now 125 unit / 34 e2e.
 - **Measurement scripts** (not pass/fail gates): `scripts/measure-server.mjs`
   (engine/Match micro-benchmarks, snapshot size, 10-room/20-client stress with
   cleanup assertions) and `scripts/measure-browser.mjs` (frame cadence, JS heap after
@@ -100,3 +127,9 @@
   of the transport, for the flows listed above.
 - Regression tests are added for every bug fix discovered in later phases.
 - A test that was not run is reported as "not tested", never assumed passing.
+
+- Audio refinement tests: `audio.test.ts` (prefs clamp/persist/tolerance), `sound.test.ts` (19-sound
+  coverage, peak bounds, hardDrop?lock dedupe, cooldowns via deterministic `playSoundAt`),
+  `music.test.ts` (pure layer targets, scene/danger scheduling continuity, stop behavior);
+  `e2e/audio.spec.ts` (gain-graph wiring via instrumented AudioContext, slider/adaptive persistence
+  across reload, music scheduling across scenes/pause). Listening/musicality remains a manual human check.

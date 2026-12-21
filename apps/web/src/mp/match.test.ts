@@ -286,3 +286,25 @@ describe('simulated latency and jitter (deterministic network model)', () => {
     expect(resent).toEqual([]);
   });
 });
+
+describe('presentation event drain (predicted feedback)', () => {
+  it('records local actions/ticks once and never emits on snapshot replay', () => {
+    const { controller } = make();
+    controller.begin(info);
+    const server = createGame(42);
+    controller.onSnapshot(snapshot(server, 0, 0));
+    controller.drainEvents();
+
+    controller.keyDown('Space', 0);
+    const types = controller.drainEvents().map((event) => event.type);
+    expect(types).toEqual(expect.arrayContaining(['hardDrop', 'lock', 'spawn']));
+    expect(controller.drainEvents()).toEqual([]);
+
+    // A pending input replayed during snapshot reconciliation must stay silent.
+    controller.keyUp('Space');
+    controller.keyDown('Space', 10); // seq 2 stays unacknowledged
+    controller.drainEvents();
+    controller.onSnapshot(snapshot(server, 1, 1));
+    expect(controller.drainEvents()).toEqual([]);
+  });
+});

@@ -229,7 +229,9 @@ export function attachMultiplayer(httpServer: HttpServer): {
       const info = matchInfos.get(room.code);
       if (match !== undefined && info !== undefined) {
         socket.emit('mp:matchStart', info);
-        socket.emit('mp:matchSnapshot', match.snapshotFor(player.id));
+        // Snapshots mean "simulation is live": only replay one once the match
+        // actually started, so a resume during countdown waits for the start.
+        if (match.started) socket.emit('mp:matchSnapshot', match.snapshotFor(player.id));
         if (match.result !== null) socket.emit('mp:matchEnd', match.result);
       }
     });

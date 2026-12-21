@@ -26,6 +26,8 @@ export interface SessionOptions {
   seedFactory?: () => number;
   /** Called exactly once when a run ends by game over. */
   onGameOver?: (state: GameState) => void;
+  /** Presentation hook for accepted key/action inputs (e.g. movement sounds). */
+  onAction?: (action: GameAction, info: { moved: boolean; rotated: boolean }) => void;
 }
 
 const DIR_ACTION: Record<HorizontalDir, GameAction> = { left: 'moveLeft', right: 'moveRight' };
@@ -44,16 +46,20 @@ export class GameSession {
 
   readonly #seedFactory: () => number;
   readonly #onGameOver?: (state: GameState) => void;
+  readonly #onAction?: (action: GameAction, info: { moved: boolean; rotated: boolean }) => void;
 
   #lastNow: number | null = null;
   #gameOverNotified = false;
 
   readonly #keyRepeat = new KeyRepeat(DAS_MS, ARR_MS);
   readonly #heldCodes = new Set<string>();
+  /** Events produced by key-initiated actions (for presentation feedback). */
+  #actionEvents: GameEvent[] = [];
 
   constructor(options: SessionOptions = {}) {
     this.#seedFactory = options.seedFactory ?? (() => Math.floor(Math.random() * 2 ** 32));
     this.#onGameOver = options.onGameOver;
+    this.#onAction = options.onAction;
     this.state = createGame(this.#seedFactory());
   }
 
@@ -180,9 +186,31 @@ export class GameSession {
     ].includes(code);
   }
 
+  /** Drain engine events produced by key-initiated actions since the last call. */
+  drainEvents(): GameEvent[] {
+    const events = this.#actionEvents;
+    this.#actionEvents = [];
+    return events;
+  }
+
   #act(action: GameAction): GameEvent[] {
     if (this.phase !== 'playing') return [];
-    return applyAction(this.state, action);
+    const beforeX = this.state.active?.x;
+    const beforeY = this.state.active?.y;
+    const beforeRot = this.state.active?.rotation;
+    const events = applyAction(this.state, action);
+    if (this.#onAction !== undefined) {
+      const after = this.state.active;
+      this.#onAction(action, {
+        moved: beforeX !== after?.x || beforeY !== after?.y,
+        rotated: beforeRot !== after?.rotation,
+      });
+    }
+    this.#actionEvents.push(...events);
+    if (this.#actionEvents.length > 100) {
+      this.#actionEvents.splice(0, this.#actionEvents.length - 100);
+    }
+    return events;
   }
 
   #pressDirection(dir: HorizontalDir, nowMs: number): void {

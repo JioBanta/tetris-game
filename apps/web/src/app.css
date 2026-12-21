@@ -60,6 +60,102 @@ button {
   outline-offset: 2px;
 }
 
+/* ---------- game feel (shared by solo + versus boards) ---------- */
+
+.board-column .bezel {
+  will-change: transform;
+}
+
+.board-column .bezel canvas {
+  transition: filter 700ms ease;
+}
+
+/* Stack nearly at the top: the whole screen throbs a warning red. */
+.board-column .bezel.danger {
+  animation: danger-pulse 760ms ease-in-out infinite alternate;
+}
+
+@keyframes danger-pulse {
+  from {
+    border-color: var(--line);
+    box-shadow:
+      0 0 0 2px #000,
+      0 10px 0 rgb(0 0 0 / 45%),
+      0 0 40px rgb(255 77 94 / 14%);
+  }
+  to {
+    border-color: #ff4d5e;
+    box-shadow:
+      0 0 0 2px #000,
+      0 10px 0 rgb(0 0 0 / 45%),
+      0 0 72px rgb(255 77 94 / 55%);
+  }
+}
+
+/* Topped out: the screen drains of colour before the overlay arrives. */
+.board-column .bezel.dead canvas {
+  filter: grayscale(0.9) brightness(0.55);
+}
+
+/* Floating cues: overshoot pop; big clears get a glow. */
+.bezel .fx p.cue {
+  animation-name: cue-pop-x;
+  animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.bezel .fx p.cue.tone-magenta {
+  font-size: clamp(18px, 3.2vw, 26px);
+  text-shadow:
+    2px 2px 0 #000,
+    0 0 18px rgb(255 92 240 / 75%);
+}
+
+.bezel .fx p.cue.tone-yellow {
+  text-shadow:
+    2px 2px 0 #000,
+    0 0 12px rgb(255 217 61 / 45%);
+}
+
+@keyframes cue-pop-x {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.22);
+  }
+  24% {
+    transform: translateY(0) scale(1);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1);
+  }
+}
+
+/* Buttons physically press in. */
+button.btn,
+button.tab,
+button.sfx-btn {
+  transition:
+    transform 70ms ease,
+    box-shadow 70ms ease,
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+button.btn:active:not(:disabled),
+button.tab:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #000;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -56,101 +56,97 @@
   aria-label="Touch controls"
   oncontextmenu={suppress}
 >
-  <div class="cluster">
-    <button
-      type="button"
-      class="key"
-      data-code="ArrowLeft"
-      data-testid="touch-left"
-      aria-label="Move left"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      ◀
-    </button>
-    <button
-      type="button"
-      class="key"
-      data-code="ArrowRight"
-      data-testid="touch-right"
-      aria-label="Move right"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      ▶
-    </button>
-  </div>
-  <div class="cluster">
-    <button
-      type="button"
-      class="key"
-      data-code="KeyZ"
-      data-testid="touch-rotate-ccw"
-      aria-label="Rotate counter-clockwise"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      ↺
-    </button>
-    <button
-      type="button"
-      class="key"
-      data-code="ArrowUp"
-      data-testid="touch-rotate-cw"
-      aria-label="Rotate clockwise"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      ↻
-    </button>
-    <button
-      type="button"
-      class="key"
-      data-code="ArrowDown"
-      data-testid="touch-soft"
-      aria-label="Soft drop"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      ▼
-    </button>
-    <button
-      type="button"
-      class="key primary word"
-      data-code="Space"
-      data-testid="touch-drop"
-      aria-label="Hard drop"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      DROP
-    </button>
-    <button
-      type="button"
-      class="key word"
-      data-code="KeyC"
-      data-testid="touch-hold"
-      aria-label="Hold piece"
-      onpointerdown={down}
-      onpointerup={up}
-      onpointercancel={up}
-      onlostpointercapture={up}
-    >
-      HOLD
-    </button>
-  </div>
+  <button
+    type="button"
+    class="key word area-hold"
+    data-code="KeyC"
+    data-testid="touch-hold"
+    aria-label="Hold piece"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    HOLD
+  </button>
+  <button
+    type="button"
+    class="key area-ccw"
+    data-code="KeyZ"
+    data-testid="touch-rotate-ccw"
+    aria-label="Rotate counter-clockwise"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    ↺
+  </button>
+  <button
+    type="button"
+    class="key area-cw"
+    data-code="ArrowUp"
+    data-testid="touch-rotate-cw"
+    aria-label="Rotate clockwise"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    ↻
+  </button>
+  <button
+    type="button"
+    class="key area-left"
+    data-code="ArrowLeft"
+    data-testid="touch-left"
+    aria-label="Move left"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    ◀
+  </button>
+  <button
+    type="button"
+    class="key area-right"
+    data-code="ArrowRight"
+    data-testid="touch-right"
+    aria-label="Move right"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    ▶
+  </button>
+  <button
+    type="button"
+    class="key area-soft"
+    data-code="ArrowDown"
+    data-testid="touch-soft"
+    aria-label="Soft drop"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    ▼
+  </button>
+  <button
+    type="button"
+    class="key primary word area-drop"
+    data-code="Space"
+    data-testid="touch-drop"
+    aria-label="Hard drop"
+    onpointerdown={down}
+    onpointerup={up}
+    onpointercancel={up}
+    onlostpointercapture={up}
+  >
+    DROP
+  </button>
 </div>
 
 <style>
@@ -158,8 +154,12 @@
   .deck {
     display: none;
     width: min(440px, 94vw);
-    margin: 14px auto 0;
-    gap: 8px;
+    margin: 12px auto 0;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-areas:
+      'hold hold ccw cw'
+      'left right soft drop';
+    gap: 6px;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -168,27 +168,41 @@
 
   @media (pointer: coarse), (hover: none) {
     .deck {
-      display: flex;
+      display: grid;
     }
   }
 
-  .cluster {
-    display: flex;
-    gap: 6px;
-    flex: 1 1 0;
-    min-width: 0;
+  .area-hold {
+    grid-area: hold;
+  }
+  .area-ccw {
+    grid-area: ccw;
+  }
+  .area-cw {
+    grid-area: cw;
+  }
+  .area-left {
+    grid-area: left;
+  }
+  .area-right {
+    grid-area: right;
+  }
+  .area-soft {
+    grid-area: soft;
+  }
+  .area-drop {
+    grid-area: drop;
   }
 
   .key {
-    flex: 1 1 0;
     min-width: 0;
-    min-height: 56px;
-    padding: 4px 1px;
+    min-height: 58px;
+    padding: 4px 6px;
     background: var(--coal-2);
     color: var(--paper);
     border: 2px solid var(--line);
     font-family: var(--font-display);
-    font-size: 12px;
+    font-size: 15px;
     letter-spacing: 0.04em;
     white-space: nowrap;
     overflow: hidden;
@@ -198,8 +212,8 @@
   }
 
   .key.word {
-    font-size: 10px;
-    letter-spacing: 0;
+    font-size: 12px;
+    letter-spacing: 0.06em;
   }
 
   .key:active {
@@ -215,7 +229,9 @@
     color: var(--ink);
   }
 
-  .key.primary:active {
-    color: var(--ink);
+  @media (prefers-reduced-motion: reduce) {
+    .key:active {
+      transform: none;
+    }
   }
 </style>

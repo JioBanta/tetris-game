@@ -27,6 +27,11 @@ function colorsFor(type: PieceType | 'G'): { base: string; light: string; dark: 
   return type === 'G' ? GARBAGE_COLOR : COLORS[type];
 }
 
+/** Palette for a settled/active cell type (shared with the FX layer). */
+export function cellColors(type: PieceType | 'G'): { base: string; light: string; dark: string } {
+  return colorsFor(type);
+}
+
 /** Square block with hard bevel highlights — 8-bit shading, no anti-aliasing tricks. */
 function drawCell(
   ctx: CanvasRenderingContext2D,
@@ -37,17 +42,21 @@ function drawCell(
   ghost = false,
 ): void {
   const color = colorsFor(type);
-  const px = x * cell;
-  const py = y * cell;
+  const px = Math.round(x * cell);
+  const py = Math.round(y * cell);
   const gap = Math.max(1, Math.round(cell * 0.05));
   const lip = Math.max(2, Math.round(cell * 0.14));
 
   if (ghost) {
-    ctx.strokeStyle = color.base;
-    ctx.globalAlpha = 0.45;
-    ctx.lineWidth = Math.max(2, Math.round(cell * 0.05));
     const inset = gap + Math.round(cell * 0.08);
-    ctx.strokeRect(px + inset, py + inset, cell - inset * 2, cell - inset * 2);
+    const inner = cell - inset * 2;
+    ctx.fillStyle = color.base;
+    ctx.globalAlpha = 0.1;
+    ctx.fillRect(px + inset, py + inset, inner, inner);
+    ctx.strokeStyle = color.base;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = Math.max(2, Math.round(cell * 0.05));
+    ctx.strokeRect(px + inset, py + inset, inner, inner);
     ctx.globalAlpha = 1;
     return;
   }
@@ -61,16 +70,38 @@ function drawCell(
   ctx.fillStyle = color.dark;
   ctx.fillRect(px + gap, py + cell - gap - lip, size, lip);
   ctx.fillRect(px + cell - gap - lip, py + gap, lip, size);
+  // One-pixel-style specular glint on the top-left bevel.
+  const glint = Math.max(2, Math.round(cell * 0.1));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillRect(px + gap + lip, py + gap + lip, glint, glint);
+}
+
+export interface DrawBoardOptions {
+  /**
+   * Extra vertical offset (in cells, ≤ 0) for a settled internal row — lets the
+   * FX layer ease a collapsing stack down without touching game state.
+   */
+  rowOffset?: (internalRow: number) => number;
 }
 
 /** Draw the main board: settled stack, ghost, and active piece. Pure view of engine state. */
-export function drawBoard(ctx: CanvasRenderingContext2D, state: GameState): void {
+export function drawBoard(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  options: DrawBoardOptions = {},
+): void {
   const width = ctx.canvas.width;
   const height = ctx.canvas.height;
   const cell = width / 10;
 
   ctx.fillStyle = BOARD_BG;
   ctx.fillRect(0, 0, width, height);
+  // Soft floor glow so the well reads as lit from below.
+  const floor = ctx.createLinearGradient(0, height * 0.55, 0, height);
+  floor.addColorStop(0, 'rgba(79, 245, 240, 0)');
+  floor.addColorStop(1, 'rgba(79, 245, 240, 0.07)');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, height * 0.55, width, height * 0.45);
 
   // Phosphor-grid
   ctx.strokeStyle = GRID_LINE;
@@ -87,10 +118,12 @@ export function drawBoard(ctx: CanvasRenderingContext2D, state: GameState): void
   ctx.stroke();
 
   // Settled cells (visible rows only)
+  const rowOffset = options.rowOffset;
   state.board.forEach((row, y) => {
     if (y < BUFFER_ROWS) return;
+    const dy = rowOffset === undefined ? 0 : rowOffset(y);
     row.forEach((value, x) => {
-      if (value !== null) drawCell(ctx, x, y - BUFFER_ROWS, cell, value);
+      if (value !== null) drawCell(ctx, x, y - BUFFER_ROWS + dy, cell, value);
     });
   });
 
@@ -102,9 +135,14 @@ export function drawBoard(ctx: CanvasRenderingContext2D, state: GameState): void
         if (c.y >= BUFFER_ROWS) drawCell(ctx, c.x, c.y - BUFFER_ROWS, cell, active.type, true);
       }
     }
+    // The falling piece carries a faint glow so it pops against the stack.
+    ctx.shadowColor = COLORS[active.type].base;
+    ctx.shadowBlur = cell * 0.4;
     for (const c of getActiveCells(state)) {
       if (c.y >= BUFFER_ROWS) drawCell(ctx, c.x, c.y - BUFFER_ROWS, cell, active.type);
     }
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
   }
 }
 

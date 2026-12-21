@@ -127,6 +127,36 @@ test('temporary network interruption auto-resumes without losing the match', asy
   await pair.guest.context.close();
 });
 
+test('forfeit before the first snapshot still resolves VICTORY for the opponent', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const host = await newGuest(browser);
+  const guest = await newGuest(browser);
+  await host.page.getByTestId('mode-multi').click();
+  await host.page.getByTestId('mp-create').click();
+  const code = (await host.page.getByTestId('mp-room-code').innerText()).trim();
+  await guest.page.goto(`/?room=${code}`);
+  await expect(guest.page.getByTestId('mp-room-code')).toHaveText(code);
+  await host.page.getByTestId('mp-ready').click();
+  await expect
+    .poll(async () => guest.page.getByTestId('mp-player-list').innerText())
+    .toContain('Ready');
+  await guest.page.getByTestId('mp-ready').click();
+  await expect(host.page.getByTestId('mp-match')).toBeVisible();
+  await expect(guest.page.getByTestId('mp-match')).toBeVisible();
+
+  // Countdown is still running, so no match snapshot has reached either client.
+  await expect(guest.page.getByTestId('mp-countdown')).toBeVisible();
+  await host.page.getByTestId('mp-forfeit').first().click();
+
+  // Regression: result identity must not depend on snapshot state.
+  await expect(guest.page.getByTestId('mp-result-title')).toHaveText('VICTORY');
+  await expect(guest.page.getByTestId('mp-result')).toContainText('Opponent left');
+  await host.context.close();
+  await guest.context.close();
+});
+
 test('disconnection grace-period expiry forfeits the match to the opponent', async ({
   browser,
 }) => {
@@ -136,6 +166,9 @@ test('disconnection grace-period expiry forfeits the match to the opponent', asy
   // Drop the guest hard (context closed = socket gone, no reconnect).
   await pair.guest.context.close();
 
+  // Before the grace window expires the host is warned that the opponent dropped.
+  await expect(pair.host.page.getByTestId('mp-opp-disconnected')).toBeVisible({ timeout: 4000 });
+
   // Server holds the seat for the grace window, then the sweeper forfeits it.
   await expect(pair.host.page.getByTestId('mp-result-title')).toHaveText('VICTORY', {
     timeout: 20_000,
@@ -144,4 +177,42 @@ test('disconnection grace-period expiry forfeits the match to the opponent', asy
   await expect(pair.host.page.getByTestId('mp-rematch')).toBeDisabled();
 
   await pair.host.context.close();
+});
+
+test('browser refresh during countdown resumes and accepts input once live', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const host = await newGuest(browser);
+  const guest = await newGuest(browser);
+  await host.page.getByTestId('mode-multi').click();
+  await host.page.getByTestId('mp-create').click();
+  const code = (await host.page.getByTestId('mp-room-code').innerText()).trim();
+  await guest.page.goto(`/?room=${code}`);
+  await expect(guest.page.getByTestId('mp-room-code')).toHaveText(code);
+  await host.page.getByTestId('mp-ready').click();
+  await expect
+    .poll(async () => guest.page.getByTestId('mp-player-list').innerText())
+    .toContain('Ready');
+  await guest.page.getByTestId('mp-ready').click();
+  await expect(guest.page.getByTestId('mp-match')).toBeVisible();
+
+  // Refresh the guest right after the countdown begins.
+  await guest.page.reload();
+  await expect(guest.page.getByTestId('mp-match')).toBeVisible({ timeout: 10_000 });
+  await guest.page.waitForTimeout(900); // countdown window has elapsed
+  const before = await myScore(guest.page);
+  await expect
+    .poll(
+      async () => {
+        await guest.page.keyboard.press('Space');
+        await guest.page.waitForTimeout(250);
+        return myScore(guest.page);
+      },
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(before);
+  await expect(host.page.getByTestId('mp-match')).toBeVisible();
+  await host.context.close();
+  await guest.context.close();
 });

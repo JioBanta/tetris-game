@@ -104,21 +104,46 @@ complete without the verification evidence listed for it (see `TESTING_STRATEGY.
   `e2e/{mobile,reliability}.spec.ts`; measurement scripts; docs §12.
   T-spin formally descoped from MVP (no code). Decisions in `ARCHITECTURE.md` §12.
 
-## Phase 7 — Cross-Mode Integration & Edge Cases
+## Phase 7 — UI/UX Refinement ✅ Complete (verified 2026-12-16)
 
-- **Scope:** reconnect storms, tab-switch/visibility behaviour, rapid
-  restart/rematch races, adversarial/malformed input fuzzing, room TTL reaping.
-- **Dependencies:** Phases 5 + 6.
-- **Acceptance:** no crashes or stuck rooms under fuzzed/adversarial traffic.
-- **Verification:** fuzz run + server log review; findings fixed or recorded.
+- **Scope (approved re-scoped):** full UI/UX audit in browser, CGA Cabinet visual
+  polish, gameplay feedback (line-clear cues/flash, combo/level text, incoming
+  garbage & opponent-reconnecting banners, countdown/result feedback), optional
+  lightweight SFX with persistent mute, accessibility/usability fixes, mobile
+  comfort (2-row touch deck, compact hold), regression protection.
+  The earlier "cross-mode integration/edge-case fuzzing" scope moves to the
+  remaining hardening/testing phases (see Phase 8/9 below).
+- **Dependencies:** Phases 3–6.
+- **Acceptance:** improved hierarchy/consistency within the existing CGA design,
+  clear feedback for clears/levels/garbage/connection states, no layout
+  overflow/clipping on desktop/mobile portrait+landscape, keyboard/touch/ARIA
+  improvements, existing tests green, no engine/server/protocol changes.
+- **Verification:** before/after screenshots via `scripts/audit-screens.mjs`
+  (11 states, 0 page errors), `e2e/ui-polish.spec.ts`, pre-snapshot forfeit
+  regression e2e, 123/123 unit, 29/29 e2e, lint/typecheck/build/perf rerun.
+- **Delivered:** `game/feedback.ts` (+tests), `game/sound.ts` (+tests),
+  `drainEvents()` on session/controller, cues+flash+toggle+hints+summary in
+  `App.svelte`, garbage/reconnect banners + centered rail + result identity fix in
+  `MatchView.svelte`, 2-row `TouchControls.svelte` grid, `MultiplayerLobby`
+  a11y/props, `e2e/ui-polish.spec.ts`, audit script. Details `ARCHITECTURE.md` §13.
 
-## Phase 8 — Comprehensive Testing & Verification
+## Phase 8 — Final System Verification & Acceptance Audit ✅ Complete (verified 2026-12-16, local scope)
 
-- **Scope:** full engine coverage review, e2e flows for SP and MP, regression
-  suite consolidation per `TESTING_STRATEGY.md`.
-- **Dependencies:** Phase 7.
-- **Acceptance:** documented suite green; any failures recorded honestly as failed.
-- **Verification:** `npm test` + e2e run with output captured in `PROGRESS.md`.
+- **Scope (approved re-scoped):** requirements traceability across Phases 1–7, cross-module
+  integration audit, end-to-end acceptance testing prioritizing unverified scenarios, test
+  quality review, performance/stress/endurance measurement (1–50 rooms, 15-minute run),
+  automated accessibility (axe) and cross-engine smoke, robustness/release review, defect
+  classification/fixes with regression tests, and final acceptance documentation.
+- **Dependencies:** Phases 1–7.
+- **Deliverables:** `docs/FINAL_ACCEPTANCE_REPORT.md`, `docs/REQUIREMENTS_TRACEABILITY.md`,
+  `docs/PERFORMANCE_REPORT.md`; `e2e/a11y.spec.ts`; `scripts/{scale-stress,endurance,
+  cross-browser-smoke}.mjs`; server resume-countdown fix + tests; SFX accessibility fix.
+- **Acceptance/verification:** 124/124 unit, 33/33 e2e (incl. axe 0 violations), cross-engine
+  smoke 3/3, scale-stress 1–50 rooms clean, 15-minute endurance clean, `npm audit` 0
+  vulnerabilities, all gates green. Remaining untested corners and **Phase 9 deployment
+  prerequisites** are listed in `FINAL_ACCEPTANCE_REPORT.md` §5/§8/§9.
+- **Result:** MVP accepted at local-verification scope; **release readiness NOT granted**
+  for public deployment until the Phase 9 prerequisites are closed.
 
 ## Phase 9 — Deployment Readiness
 

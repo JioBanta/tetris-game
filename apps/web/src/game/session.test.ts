@@ -129,3 +129,15 @@ describe('GameSession DAS/ARR', () => {
     expect(session.state.softDropping).toBe(false);
   });
 });
+
+describe('presentation event drain', () => {
+  it('buffers key-initiated action events once without duplicating them', () => {
+    const { session } = makeSession();
+    session.start(0);
+    session.keyDown('Space', 16); // hard drop locks and spawns synchronously
+    const events = session.drainEvents();
+    const types = events.map((event) => event.type);
+    expect(types).toEqual(expect.arrayContaining(['hardDrop', 'lock', 'spawn']));
+    expect(session.drainEvents()).toEqual([]);
+  });
+});

@@ -35,7 +35,6 @@ async function startMatch(browser: Browser): Promise<Pair> {
 
   await expect(host.page.getByTestId('mp-match')).toBeVisible();
   await expect(guest.page.getByTestId('mp-match')).toBeVisible();
-  await expect(host.page.getByTestId('mp-countdown')).toBeVisible();
   await expect(host.page.getByTestId('mp-countdown')).toHaveCount(0, { timeout: 8000 });
   return { host, guest };
 }

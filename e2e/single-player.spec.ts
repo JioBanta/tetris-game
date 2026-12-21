@@ -120,6 +120,7 @@ test('game over saves a high score that persists after reload', async ({ page })
     )
     .toBeGreaterThan(0);
   await expect(page.getByTestId('overlay')).toContainText('GAME OVER');
+  await expect(page.getByTestId('overlay')).toContainText('LINES');
   const finalScore = Number(
     ((await page.getByTestId('final-score').innerText()) ?? '0').replace(/[^0-9]/g, ''),
   );

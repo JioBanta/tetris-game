@@ -6,6 +6,7 @@
   import { MultiplayerClient, type StoredSession } from './client.js';
   import { MatchController } from './match.js';
   import MatchView from './MatchView.svelte';
+  import { setMusicDanger, setMusicScene } from '../game/music.js';
 
   interface Props {
     /** Room code from a shared link (?room=CODE), pre-fills the join form. */
@@ -34,11 +35,18 @@
         matchActive = false;
         rematchVoted = false;
         controller = null;
+        setMusicScene('menu');
+        setMusicDanger(false);
       } else {
         session = client.savedSession;
+        if (next.phase === 'lobby') {
+          setMusicScene('lobby');
+          setMusicDanger(false);
+        }
       }
     },
     onMatchStart: (info) => {
+      setMusicScene('versus');
       if (controller === null) {
         const myId = client.savedSession?.playerId;
         if (myId === undefined) return;
@@ -169,6 +177,8 @@
 
   onMount(() => {
     let cancelled = false;
+    setMusicScene('menu');
+    setMusicDanger(false);
     void (async () => {
       try {
         await client.connect();
@@ -187,6 +197,8 @@
     return () => {
       cancelled = true;
       client.disconnect();
+      setMusicDanger(false);
+      setMusicScene('menu');
     };
   });
 </script>
@@ -197,6 +209,7 @@
       {controller}
       {rematchVoted}
       opponentPresent={room.players.length === 2}
+      opponentConnected={opponent?.connected === true}
       onRematch={handleRematch}
       onForfeit={handleLeave}
     />
@@ -245,7 +258,7 @@
         </div>
       </div>
 
-      <p class="status" data-testid="mp-status">
+      <p class="status" data-testid="mp-status" aria-live="polite">
         {#if opponent === undefined}
           Share the invite link or room code with your opponent.
         {:else if !opponent.connected}

@@ -257,8 +257,68 @@ factory (`app.ts` — HTTP + static + Socket.IO, used by both `index.ts` and tes
   `PROGRESS.md`; environment: Windows, Intel i3-1115G4 (2C/4T), 15.8 GB RAM,
   Node 24.22.1, Chromium 160.0.8195.19 headless.
 
+## 13. UI/UX Refinement Decisions (Phase 7, implemented)
+
+- **Presentation-only feedback**: engine/server/protocol/game rules were not
+  changed. `GameSession.drainEvents()` and `MatchController.drainEvents()` expose
+  local events (key/action + tick-derived for SP; locally predicted for MP — never
+  snapshot replay). `apps/web/src/game/feedback.ts` maps events to cue text
+  (`SINGLE/DOUBLE/TRIPLE/TETRIS +points`, `B2B`, `· COMBO +n`, `LEVEL n`) with a
+  small timestamped `FeedbackQueue` (TTL 1200ms, max 3). `App.svelte` and
+  `MatchView.svelte` render cues in a pointer-events-none layer above the canvas
+  and below overlays, plus a short line/tetris bezel flash, using `$state.raw`
+  mirrors to avoid proxy-identity churn. Under `prefers-reduced-motion` cues show
+  statically and flashes are hidden.
+- **Sound**: `apps/web/src/game/sound.ts` — Web Audio oscillator blips (drop,
+  clear, tetris, level, game over, win/lose/draw, garbage). No assets, no network.
+  Mute persists in `localStorage` (`tetris.sfx.v1`, default on) via the marquee
+  `SFX ON/OFF` toggle (`aria-pressed`); every audio call is failure-swallowed and
+  the context is created lazily on first gesture. Sound is presentation-only and
+  never blocks simulation/multiplayer sync.
+- **Multiplayer indicators**: `MatchView` shows an `INCOMING ×N` banner (with a
+  low buzz on increase) while `me.incomingGarbage > 0`, and an
+  `OPPONENT RECONNECTING…` banner while the room snapshot reports the opponent
+  disconnected (grace window) or missing (handled with the rematch-disabled note
+  and a periodic alert). Result stinger plays once per finish.
+- **Audit-driven bug fix (real defect)**: a match that ended before the first
+  snapshot reached a client (e.g., forfeit during countdown) rendered DEFEAT for
+  the winner because result identity compared against snapshot-derived `me`.
+  `MatchController.myId` (immutable) is now used for VICTORY/DEFEAT, with final
+  scores falling back to `matchEnd.stats`. Deterministic regression e2e added.
+- **Layout/visual refinements**: MP match grid centered (`max-width: 780px`) with
+  opponent mini-board capped at `min(260px, 30dvh)` so the rail + FORFEIT stay
+  above the fold; touch deck rebuilt as a 2-row grid (HOLD spans two columns,
+  rotate keys top-right, ◀ ▶ ▼ DROP bottom row → ~90px keys on 412px); compact
+  mobile HOLD preview (110px); mobile layout media query also triggers on
+  `(pointer: coarse)`; idle board renders an empty preview (no pre-spawned piece).
+- **Copy/a11y**: keyboard-control hint on idle overlay (hidden on coarse pointers)
+  with a touch hint replacing it; "P or Enter to resume" on pause; game-over run
+  summary (`LINES · LEVEL · TIME`); overlay/result containers `role="status"`;
+  lobby status `aria-live="polite"`; mode tabs `aria-pressed`; focus-visible
+  outlines and existing labelled controls preserved; touch keys remain ≥58px tall.
+- **Not changed (deliberately)**: restart/forfeit/leave remain single-action
+  explicit buttons because existing approval + e2e flows depend on immediate
+  actions; a destructive-action confirmation would change approved behavior.
+- **Audit tooling**: `scripts/audit-screens.mjs <outDir>` captures 11 state
+  screenshots (desktop idle/playing/paused/game-over; MP join/lobby/countdown/
+  match/result; mobile portrait/landscape) and reports page errors.
+
 ## 9. Known Limitations
 
 - Free-tier services may sleep when idle (cold starts) — accepted for MVP,
   provider re-verified in Phase 9.
 - Single-player high scores in `localStorage` are inherently client-trusted.
+
+## 14. Audio Architecture (refinement)
+
+Presentation-only, zero assets. `game/audio.ts` owns the shared AudioContext, persisted settings
+(`tetris.audio.v2`: master/music/sfx 0�1, adaptive) and graph `sfxBus, musicBus -> masterGain ->
+destination`. `game/sound.ts`: 19 synthesized SFX (soft triangle/sine + deterministic noise transients,
+peaks =0.5, short envelopes, per-sound cooldowns, hardDrop?lock 55 ms dedupe, `renderSfx` reusable,
+`playSoundAt(name, now)` deterministic for tests). `game/music.ts`: original 16-bar adaptive
+chiptune-synthwave loop (Am�F�C�G / Am�F�Em�G, ~111 BPM, bass/pad/drums/lead/danger layer GainNodes on
+the music bus, crossfaded with setTargetAtTime; pure `layerTargets(scene, danger, adaptive)`); scenes are
+driven by App (solo/menu + stack-height danger), MultiplayerLobby (lobby/menu) and MatchView
+(versus/danger). Action feedback uses presentation hooks `GameSession.onAction`/`MatchController.onAction`
+plus predicted `drainEvents()`; snapshot reconciliation never triggers sound. Full design + candidate
+track/licensing evaluation: `docs/AUDIO_DESIGN.md`.

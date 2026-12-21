@@ -383,3 +383,65 @@ describe('competitive match over real Socket.IO', () => {
     await b.emitWithAck('mp:leave');
   });
 });
+
+describe('resume during countdown (protocol timing)', () => {
+  it('replays matchStart without an early snapshot until the simulation starts', async () => {
+    process.env['MATCH_COUNTDOWN_MS'] = '700';
+    const local = createApp();
+    await new Promise<void>((resolve) => local.httpServer.listen(0, resolve));
+    const localUrl = `http://localhost:${(local.httpServer.address() as AddressInfo).port}`;
+    const localClients: ClientSocket[] = [];
+    const conn = (): Promise<ClientSocket> =>
+      new Promise((resolve, reject) => {
+        const socket = connect(localUrl, { transports: ['websocket'], forceNew: true });
+        localClients.push(socket);
+        socket.on('connect', () => resolve(socket));
+        socket.on('connect_error', reject);
+      });
+    try {
+      const a = await conn();
+      const b = await conn();
+      const created = await a.emitWithAck('mp:create');
+      if (!created.ok) throw new Error('create failed');
+      const joined = await b.emitWithAck('mp:join', { code: created.code });
+      if (!joined.ok) throw new Error('join failed');
+      const startA = new Promise<unknown>((resolve) => a.once('mp:matchStart', resolve));
+      const startB = new Promise<unknown>((resolve) => b.once('mp:matchStart', resolve));
+      await a.emitWithAck('mp:ready', { ready: true });
+      await b.emitWithAck('mp:ready', { ready: true });
+      await Promise.all([startA, startB]);
+
+      // Inside the countdown: B drops; a fresh socket resumes with B's token.
+      b.disconnect();
+      const b2 = await conn();
+      let earlySnapshot = false;
+      b2.on('mp:matchSnapshot', () => {
+        earlySnapshot = true;
+      });
+      const replayedStart = new Promise<unknown>((resolve) => b2.once('mp:matchStart', resolve));
+      const resumed = await b2.emitWithAck('mp:resume', {
+        code: joined.code,
+        playerId: joined.playerId,
+        token: joined.token,
+      });
+      expect(resumed.ok).toBe(true);
+      await replayedStart;
+      await sleep(120); // still well inside the 700ms countdown
+      expect(earlySnapshot).toBe(false);
+
+      // Once the simulation starts, the first snapshot arrives.
+      const firstLive = await new Promise<{ tick: number }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('no snapshot after start')), 3000);
+        b2.once('mp:matchSnapshot', (snap: { tick: number }) => {
+          clearTimeout(timer);
+          resolve(snap);
+        });
+      });
+      expect(firstLive.tick).toBeGreaterThan(0);
+    } finally {
+      for (const socket of localClients) socket.disconnect();
+      await local.close();
+      process.env['MATCH_COUNTDOWN_MS'] = '100';
+    }
+  });
+});
