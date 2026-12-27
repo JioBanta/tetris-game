@@ -1,5 +1,6 @@
 import {
   applyAction,
+  canShift,
   createGame,
   update,
   type GameAction,
@@ -13,6 +14,7 @@ import type {
   PlayerPublicState,
 } from '@tetris/protocol';
 
+import { DEFAULT_HANDLING, type Handling } from '../game/handling.js';
 import { KeyRepeat, type HorizontalDir } from '../game/keyRepeat.js';
 
 /** Client-side input policy, matching the single-player feel. */
@@ -25,6 +27,8 @@ const DIR_ACTION: Record<HorizontalDir, GameAction> = { left: 'moveLeft', right:
 export interface MatchControllerOptions {
   myId: string;
   sendInput: (seq: number, action: GameAction) => void;
+  /** Read at the start of each match. */
+  handling?: () => Handling;
 }
 
 /**
@@ -56,7 +60,8 @@ export class MatchController {
   get myId(): string {
     return this.#myId;
   }
-  readonly #keyRepeat = new KeyRepeat(MATCH_DAS_MS, MATCH_ARR_MS);
+  #keyRepeat = new KeyRepeat(MATCH_DAS_MS, MATCH_ARR_MS);
+  readonly #handling: () => Handling;
 
   #seq = 0;
   #pending: { seq: number; action: GameAction }[] = [];
@@ -72,6 +77,7 @@ export class MatchController {
   constructor(options: MatchControllerOptions) {
     this.#myId = options.myId;
     this.#sendInput = options.sendInput;
+    this.#handling = options.handling ?? (() => DEFAULT_HANDLING);
     this.state = createGame(0);
     this.state.gameOver = true;
   }
@@ -85,6 +91,8 @@ export class MatchController {
   begin(info: MatchStartInfo): void {
     this.#matchKey = `${info.seed}:${info.startAt}`;
     this.state = createGame(info.seed);
+    const handling = this.#handling();
+    this.state.softDropFactor = handling.softDropFactor;
     this.me = null;
     this.opponent = null;
     this.result = null;
@@ -97,6 +105,7 @@ export class MatchController {
     this.#lastSnapshotTick = -1;
     this.#events = [];
     this.#clearHeld();
+    this.#keyRepeat = new KeyRepeat(handling.dasMs, handling.arrMs);
   }
 
   /** Drain locally predicted events since the last call (never from snapshot replay). */
@@ -247,6 +256,7 @@ export class MatchController {
 
   #processAutoRepeat(now: number): void {
     this.#keyRepeat.tick(now, (dir) => {
+      if (!canShift(this.state, dir === 'left' ? -1 : 1)) return false;
       this.#act(DIR_ACTION[dir]);
       return true;
     });

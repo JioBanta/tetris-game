@@ -7,6 +7,7 @@
   import { MatchController } from './match.js';
   import MatchView from './MatchView.svelte';
   import { setMusicDanger, setMusicScene } from '../game/music.js';
+  import { loadHandling } from '../game/handling.js';
 
   interface Props {
     /** Room code from a shared link (?room=CODE), pre-fills the join form. */
@@ -53,12 +54,14 @@
         controller = new MatchController({
           myId,
           sendInput: (seq, action) => client.sendInput(seq, action),
+          handling: loadHandling,
         });
       }
       // A replayed matchStart for the same match (resume/reconnect) must not
       // reset live predictive state; only a genuinely new match re-begins.
       const key = `${info.seed}:${info.startAt}`;
       if (controller.matchKey !== key) controller.begin(info);
+      client.sendHandling(loadHandling().softDropFactor);
       rematchVoted = false;
       matchActive = true;
     },
@@ -326,10 +329,9 @@
 
   .card {
     background: var(--coal);
-    border: 2px solid #000;
-    box-shadow:
-      inset 0 0 0 2px var(--line),
-      0 4px 0 #000;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
     padding: 18px;
     width: min(500px, 92vw);
     display: flex;
@@ -344,8 +346,8 @@
     margin: 0;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 11px;
-    letter-spacing: 0.22em;
+    font-size: 13px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -360,7 +362,7 @@
   .dim {
     margin: 0;
     color: var(--dim);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.65;
   }
 
@@ -370,14 +372,14 @@
     justify-content: space-between;
     align-items: baseline;
     color: var(--dim);
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 13px;
+    letter-spacing: 0.04em;
   }
 
   .code {
     font-family: var(--font-display);
     font-size: 24px;
-    letter-spacing: 0.24em;
+    letter-spacing: 0.16em;
     color: var(--cyan);
     font-variant-numeric: tabular-nums;
     text-shadow: 2px 0 0 rgb(255 92 240 / 40%);
@@ -392,11 +394,11 @@
     flex: 1;
     min-width: 0;
     background: var(--coal-2);
-    border: 2px solid var(--line);
+    border: 1px solid var(--line);
     color: var(--dim);
     padding: 8px 10px;
-    font-family: var(--font-mono);
-    font-size: 11px;
+    font-family: var(--font-body);
+    font-size: 13px;
   }
 
   .players {
@@ -419,8 +421,8 @@
   }
 
   .badge {
-    font-size: 10px;
-    letter-spacing: 0.12em;
+    font-size: 12px;
+    letter-spacing: 0.04em;
     color: var(--dim);
     border: 1px solid var(--line);
     padding: 2px 8px;
@@ -440,7 +442,7 @@
     margin: 0;
     min-height: 2.6em;
     color: var(--dim);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.6;
   }
 
@@ -461,20 +463,20 @@
   .join-row input {
     flex: 1;
     background: var(--coal-2);
-    border: 2px solid var(--line);
+    border: 1px solid var(--line);
     color: var(--cyan);
     padding: 9px 12px;
     font-family: var(--font-display);
     font-size: 18px;
-    letter-spacing: 0.26em;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
     font-variant-numeric: tabular-nums;
   }
 
   .join-row input::placeholder {
     color: var(--dim);
-    font-size: 12px;
-    letter-spacing: 0.2em;
+    font-size: 14px;
+    letter-spacing: 0.08em;
   }
 
   .or {
@@ -482,8 +484,8 @@
     align-items: center;
     gap: 10px;
     color: var(--dim);
-    font-size: 10px;
-    letter-spacing: 0.2em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
   }
 
   .or::before,
@@ -503,7 +505,7 @@
   .error {
     margin: 0;
     color: var(--magenta);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.6;
     border-left: 3px solid var(--magenta);
     padding-left: 10px;
@@ -512,13 +514,15 @@
   button {
     background: var(--coal-2);
     color: var(--paper);
-    border: 2px solid var(--line);
+    border: 1px solid var(--line);
     padding: 9px 16px;
     cursor: pointer;
     font-family: var(--font-display);
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    box-shadow: 0 3px 0 #000;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-transform: uppercase;
   }
 
   button:hover:not(:disabled) {

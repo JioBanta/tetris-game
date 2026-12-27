@@ -47,8 +47,12 @@ export function cancelQueuedGarbage(state: GameState, rows: number): number {
 export const MAX_LOCK_RESETS = 15;
 /** Soft drop falls at 20 cells per gravity interval (guideline "20G" feel). */
 export const SOFT_DROP_FACTOR = 20;
+/** Selectable soft drop speeds: slow, normal, fast, instant. */
+export const SOFT_DROP_FACTORS: readonly number[] = [10, SOFT_DROP_FACTOR, 40, 1000];
 
 const LINE_POINTS = [0, 100, 300, 500, 800] as const;
+/** Guideline T-spin points, indexed by lines cleared. */
+const SPIN_POINTS = { full: [400, 800, 1200, 1600], mini: [100, 200, 400] } as const;
 
 /** Guideline gravity curve: milliseconds per cell by level (index = level-1). */
 const GRAVITY_TABLE_MS = [
@@ -96,6 +100,33 @@ export function isGrounded(state: GameState): boolean {
   return collides(state.board, cells);
 }
 
+/** True when the active piece can move one column in direction `dx`. */
+export function canShift(state: GameState, dx: -1 | 1): boolean {
+  if (state.active === null) return false;
+  const cells = getActiveCells(state).map((c) => ({ x: c.x + dx, y: c.y }));
+  return !collides(state.board, cells);
+}
+
+/**
+ * Three-corner T-spin rule. The T must have rotated into place, with three of
+ * the four corners around its centre blocked. It is a full spin when both
+ * corners beside the point are blocked, or the last wall kick was used.
+ */
+export function detectTSpin(state: GameState): 'none' | 'mini' | 'full' {
+  const active = state.active;
+  if (active === null || active.type !== 'T' || state.spinKick === null) return 'none';
+  const blocked = (dx: number, dy: number): boolean => {
+    const x = active.x + dx;
+    const y = active.y + dy;
+    return x < 0 || x >= BOARD_COLS || y < 0 || y >= BOARD_ROWS || state.board[y]![x] !== null;
+  };
+  // Clockwise from top-left, so the pointed side is `rotation` and the next one.
+  const corners = [blocked(0, 0), blocked(2, 0), blocked(2, 2), blocked(0, 2)];
+  if (corners.filter(Boolean).length < 3) return 'none';
+  const front = corners[active.rotation]! && corners[(active.rotation + 1) % 4]!;
+  return front || state.spinKick === 4 ? 'full' : 'mini';
+}
+
 /** Y of the active piece's bounding box if hard-dropped now (ghost piece). */
 export function getGhostY(state: GameState): number | null {
   if (state.active === null) return null;
@@ -129,6 +160,7 @@ function resetPieceTimers(state: GameState): void {
   state.lockMs = 0;
   state.lockResets = 0;
   state.softDropping = false;
+  state.spinKick = null;
 }
 
 function spawnPiece(state: GameState, type: PieceType, events: GameEvent[]): boolean {
@@ -167,6 +199,7 @@ function tryMove(state: GameState, dx: number, dy: number): boolean {
   if (collides(state.board, getPieceCells(type, rotation, x + dx, y + dy))) return false;
   state.active.x = x + dx;
   state.active.y = y + dy;
+  state.spinKick = null;
   return true;
 }
 
@@ -176,11 +209,12 @@ function rotate(state: GameState, direction: 1 | -1): boolean {
   if (active.type === 'O') return false; // Rotating O never changes its cells.
   const from = active.rotation;
   const to = (from + direction + 4) % 4;
-  for (const [dx, dy] of getKickOffsets(active.type, from, to)) {
+  for (const [kick, [dx, dy]] of getKickOffsets(active.type, from, to).entries()) {
     if (!collides(state.board, getPieceCells(active.type, to, active.x + dx, active.y + dy))) {
       active.x += dx;
       active.y += dy;
       active.rotation = to;
+      state.spinKick = kick;
       return true;
     }
   }
@@ -191,6 +225,7 @@ function lockActivePiece(state: GameState, events: GameEvent[]): void {
   const active = state.active;
   if (active === null) return;
   const cells = getActiveCells(state);
+  const spin = detectTSpin(state);
   for (const c of cells) {
     state.board[c.y]![c.x] = active.type;
   }
@@ -213,9 +248,14 @@ function lockActivePiece(state: GameState, events: GameEvent[]): void {
 
   if (fullRows.length > 0) {
     const levelBefore = state.level;
-    const isTetris = fullRows.length === 4;
-    const backToBack = isTetris && state.backToBack;
-    let points = LINE_POINTS[fullRows.length]! * levelBefore;
+    const difficult = fullRows.length === 4 || spin !== 'none';
+    const backToBack = difficult && state.backToBack;
+    const spinPoints =
+      spin === 'none'
+        ? undefined
+        : ((SPIN_POINTS[spin] as readonly number[])[fullRows.length] ??
+          SPIN_POINTS.full[fullRows.length]);
+    let points = (spinPoints ?? LINE_POINTS[fullRows.length]!) * levelBefore;
     if (backToBack) points = Math.round(points * 1.5);
 
     state.comboStreak += 1;
@@ -227,13 +267,14 @@ function lockActivePiece(state: GameState, events: GameEvent[]): void {
 
     state.lines += fullRows.length;
     state.score += points + comboBonus;
-    state.backToBack = isTetris ? true : false;
+    state.backToBack = difficult;
     events.push({
       type: 'lineClear',
       lines: fullRows.length,
       points,
       comboBonus,
       backToBack,
+      ...(spin === 'none' ? {} : { spin }),
     });
 
     const newLevel = levelForLines(state.lines);
@@ -243,6 +284,12 @@ function lockActivePiece(state: GameState, events: GameEvent[]): void {
     }
   } else {
     state.comboStreak = 0;
+    if (spin !== 'none') {
+      // Scores, but neither builds nor breaks a back-to-back chain.
+      const points = SPIN_POINTS[spin][0] * state.level;
+      state.score += points;
+      events.push({ type: 'tSpin', mini: spin === 'mini', points });
+    }
   }
 
   applyQueuedGarbage(state, events);
@@ -348,7 +395,7 @@ export function update(state: GameState, dtMs: number): GameEvent[] {
     }
 
     const msPerRow = gravityMsPerRow(state.level);
-    const interval = state.softDropping ? msPerRow / SOFT_DROP_FACTOR : msPerRow;
+    const interval = state.softDropping ? msPerRow / state.softDropFactor : msPerRow;
     const needed = interval - state.dropMs;
 
     if (remaining < needed) {
@@ -387,6 +434,8 @@ export function createGame(seed: number): GameState {
     comboStreak: 0,
     backToBack: false,
     softDropping: false,
+    softDropFactor: SOFT_DROP_FACTOR,
+    spinKick: null,
     dropMs: 0,
     lockMs: 0,
     lockResets: 0,

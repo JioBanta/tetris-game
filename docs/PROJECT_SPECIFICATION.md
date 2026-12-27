@@ -17,7 +17,13 @@ a private room is joined via a shareable link or unique room code.
 - Scoring, levels, and increasing difficulty (gravity speed).
 - Next-piece preview, hold piece, ghost piece.
 - Pause, resume, restart, game-over flow.
+- T-spins (three-corner rule, full and mini) with guideline scoring; T-spin line clears
+  keep the back-to-back chain (approved after the MVP, 2026-12-26).
+- Adjustable handling: slide delay, slide repeat and soft drop speed, saved per browser.
 - Persistent personal high scores (`localStorage`; no account, no server DB).
+- Three run types: Marathon (endless), Sprint (40 lines, ranked by time) and Ultra
+  (two minutes, ranked by score), each with its own local records. Sprint and Ultra
+  records count only when the run is played to its end.
 
 ## 3. Multiplayer Mode (real-time, 2 players)
 
@@ -49,10 +55,7 @@ a private room is joined via a shareable link or unique room code.
 
 ## 5. Out of Scope (Phase 1–9 MVP unless explicitly approved later)
 
-- T-spin detection/scoring and other advanced scoring extensions: not in the
-  approved MVP scope. The engine implements guideline line/soft/hard-drop/combo/
-  back-to-back scoring only; multiplayer attack tables likewise have no T-spin
-  bonus. Revisit post-MVP (see `ARCHITECTURE.md` §12).
+- Advanced scoring extensions beyond T-spins (e.g. Perfect Clear bonus points).
 - User accounts, authentication, profiles, friends lists.
 - Public matchmaking / ranked ladders / global leaderboards.
 - More than 2 players per room; bots/AI opponents.

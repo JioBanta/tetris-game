@@ -29,6 +29,9 @@ test('accessibility: single-player desktop states', async ({ page }) => {
   await page.getByTestId('audio-settings-toggle').click();
   await scan(page, 'audio-dialog');
   await page.keyboard.press('Escape');
+  await page.getByTestId('handling-toggle').click();
+  await scan(page, 'controls-dialog');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.keyboard.press('Space');
   await scan(page, 'sp-playing');

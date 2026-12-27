@@ -56,10 +56,17 @@ export interface GameState {
   piecesPlaced: number;
   /** Consecutive locks that each cleared at least one line. */
   comboStreak: number;
-  /** True when the most recent line-clearing lock was a Tetris (4 lines). */
+  /** True when the most recent line-clearing lock was difficult (Tetris or T-spin). */
   backToBack: boolean;
   /** True between SOFT_DROP_ON and SOFT_DROP_OFF actions. */
   softDropping: boolean;
+  /** Soft drop falls this many times faster than gravity (a player preference). */
+  softDropFactor: number;
+  /**
+   * Wall-kick test (0..4) used by the latest rotation, while that rotation is
+   * still the piece's last successful movement; null otherwise. Drives T-spins.
+   */
+  spinKick: number | null;
   /** Milliseconds accumulated toward the next gravity step. */
   dropMs: number;
   /** Milliseconds the active piece has been grounded toward lock delay. */
@@ -91,7 +98,17 @@ export type GameAction =
 export type GameEvent =
   | { type: 'spawn'; piece: PieceType }
   | { type: 'lock'; piece: PieceType; cells: Vec[] }
-  | { type: 'lineClear'; lines: number; points: number; comboBonus: number; backToBack: boolean }
+  | {
+      type: 'lineClear';
+      lines: number;
+      points: number;
+      comboBonus: number;
+      backToBack: boolean;
+      /** Present when the clear was made with a T-spin. */
+      spin?: 'mini' | 'full';
+    }
+  /** A T-spin that cleared no lines. */
+  | { type: 'tSpin'; mini: boolean; points: number }
   | { type: 'levelUp'; level: number }
   | { type: 'hardDrop'; distance: number; points: number }
   | { type: 'hold'; held: PieceType }

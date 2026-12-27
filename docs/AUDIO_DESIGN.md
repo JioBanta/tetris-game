@@ -129,3 +129,6 @@ are original) and proper synthesis.
 - **Still open (cannot be verified headless):** subjective musicality, hat brightness, and whether the
   default music level feels right next to the SFX. Rendered WAVs of each scene can be produced with the
   script above for a listening pass.
+
+Since 2026-12-26 background music is **on by default** (it starts on the first gesture, as
+browsers require) until the player turns it off.

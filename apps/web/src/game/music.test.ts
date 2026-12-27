@@ -95,8 +95,10 @@ afterEach(() => {
 });
 
 describe('background music toggle', () => {
-  it('defaults to off and persists the preference', () => {
+  it('is on by default and persists turning it off', () => {
     const storage = fakeStorage();
+    expect(getMusicEnabled(storage)).toBe(true);
+    setMusicEnabled(false, storage);
     expect(getMusicEnabled(storage)).toBe(false);
     setMusicEnabled(true, storage);
     expect(storage.getItem(MUSIC_KEY)).toBe('on');
@@ -109,7 +111,7 @@ describe('background music toggle', () => {
         throw new Error('denied');
       },
     };
-    expect(getMusicEnabled(throwing)).toBe(false);
+    expect(getMusicEnabled(throwing)).toBe(true);
     expect(() => setMusicEnabled(true, throwing)).not.toThrow();
   });
 

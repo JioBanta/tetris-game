@@ -12,6 +12,8 @@ import type {
 } from '@tetris/protocol';
 import { io, type Socket } from 'socket.io-client';
 
+import { SERVER_URL } from './wake.js';
+
 const SESSION_KEY = 'tetris.mp.session.v1';
 
 export interface StoredSession {
@@ -93,7 +95,8 @@ export class MultiplayerClient {
 
   connect(): Promise<void> {
     if (this.#socket?.connected === true) return Promise.resolve();
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io({
+    // An empty URL means same origin.
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(SERVER_URL || undefined, {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 30,
     });
@@ -192,6 +195,10 @@ export class MultiplayerClient {
     const socket = this.#socket;
     if (socket === null || !socket.connected) return;
     socket.emit('mp:input', { seq, action });
+  }
+
+  sendHandling(softDropFactor: number): void {
+    if (this.#socket?.connected === true) this.#socket.emit('mp:handling', { softDropFactor });
   }
 
   async requestRematch(): Promise<Result<Record<string, never>>> {

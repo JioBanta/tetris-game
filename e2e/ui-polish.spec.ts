@@ -2,8 +2,7 @@ import { devices, expect, test } from '@playwright/test';
 
 test('desktop: control hints, SFX toggle persists across reload', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('kbd-hint')).toBeVisible();
-  await expect(page.getByTestId('kbd-hint')).toContainText('Space drop');
+  await expect(page.getByRole('heading', { name: 'KEYS' })).toBeVisible();
   await expect(page.getByTestId('touch-hint')).toBeHidden();
 
   const toggle = page.getByTestId('sfx-toggle');
@@ -34,7 +33,6 @@ test('mobile: touch hint replaces keyboard hint', async ({ browser }) => {
   });
   await page.goto('/');
   await expect(page.getByTestId('touch-hint')).toBeVisible();
-  await expect(page.getByTestId('kbd-hint')).toBeHidden();
   await context.close();
 });
 
@@ -42,6 +40,7 @@ test('SFX schedules audio after a gesture, goes silent when muted, confirms on r
   page,
 }) => {
   await page.addInitScript(() => {
+    localStorage.setItem('tetris.music.v1', 'off'); // count effects only
     const Native = window.AudioContext;
     const track = { starts: 0 };
     (window as unknown as { __sound: typeof track }).__sound = track;
@@ -116,20 +115,21 @@ test('background music toggles on/off, persists and schedules oscillators only w
 
   await page.goto('/');
   const toggle = page.getByTestId('music-toggle');
-  await expect(toggle).toHaveText('MUSIC OFF');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-
-  await toggle.click(); // gesture that starts the loop
+  // On by default; browsers hold audio back until the first gesture.
   await expect(toggle).toHaveText('MUSIC ON');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('h1').click();
   await expect.poll(starts, { timeout: 3000 }).toBeGreaterThan(0);
   await page.waitForTimeout(500); // loop keeps scheduling
   const whileOn = await starts();
   expect(whileOn).toBeGreaterThan(2);
 
-  // Persists across reload; still off after turning off and no new oscillators.
+  // Turning it off persists across reload, with no new oscillators.
   await toggle.click();
   await expect(toggle).toHaveText('MUSIC OFF');
+  await page.reload();
+  await expect(toggle).toHaveText('MUSIC OFF');
+  await page.locator('h1').click();
   await reset();
   await page.waitForTimeout(700);
   expect(await starts()).toBe(0);

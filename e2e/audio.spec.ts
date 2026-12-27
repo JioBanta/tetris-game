@@ -80,7 +80,7 @@ test('music keeps scheduling across solo scene/pause changes without restart', a
     page.evaluate(() => (window as unknown as { __sound: { starts: number } }).__sound.starts);
 
   await page.goto('/');
-  await page.getByTestId('music-toggle').click();
+  await page.locator('h1').click(); // first gesture starts the music
   await expect(page.getByTestId('music-toggle')).toHaveText('MUSIC ON');
   await expect.poll(starts, { timeout: 4000 }).toBeGreaterThan(3);
 

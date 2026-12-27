@@ -1,5 +1,6 @@
 import {
   applyAction,
+  canShift,
   createGame,
   update,
   type GameAction,
@@ -7,7 +8,9 @@ import {
   type GameState,
 } from '@tetris/engine';
 
+import { DEFAULT_HANDLING, type Handling } from './handling.js';
 import { KeyRepeat, type HorizontalDir } from './keyRepeat.js';
+import { SPRINT_LINES, ULTRA_MS, type RunVariant } from './variants.js';
 
 /**
  * Phase 3 input policy (presentation layer only — the engine stays
@@ -21,10 +24,13 @@ export const MAX_FRAME_MS = 100;
 
 export type Phase = 'idle' | 'playing' | 'paused' | 'gameover';
 
+/** Why a run ended: topped out, sprint target reached, or ultra clock expired. */
+export type RunOutcome = 'topout' | 'goal' | 'timeup';
+
 export interface SessionOptions {
   /** Injectable for tests; defaults to a random uint32 seed per run. */
   seedFactory?: () => number;
-  /** Called exactly once when a run ends by game over. */
+  /** Called exactly once when a run ends, however it ends (see `outcome`). */
   onGameOver?: (state: GameState) => void;
   /** Presentation hook for accepted key/action inputs (e.g. movement sounds). */
   onAction?: (action: GameAction, info: { moved: boolean; rotated: boolean }) => void;
@@ -43,15 +49,18 @@ export class GameSession {
   phase: Phase = 'idle';
   /** Milliseconds spent in the 'playing' phase. */
   elapsedMs = 0;
+  variant: RunVariant = 'marathon';
+  /** Set when the run ends. */
+  outcome: RunOutcome | null = null;
 
   readonly #seedFactory: () => number;
   readonly #onGameOver?: (state: GameState) => void;
   readonly #onAction?: (action: GameAction, info: { moved: boolean; rotated: boolean }) => void;
 
   #lastNow: number | null = null;
-  #gameOverNotified = false;
 
-  readonly #keyRepeat = new KeyRepeat(DAS_MS, ARR_MS);
+  #keyRepeat = new KeyRepeat(DAS_MS, ARR_MS);
+  #softDropFactor = DEFAULT_HANDLING.softDropFactor;
   readonly #heldCodes = new Set<string>();
   /** Events produced by key-initiated actions (for presentation feedback). */
   #actionEvents: GameEvent[] = [];
@@ -63,12 +72,41 @@ export class GameSession {
     this.state = createGame(this.#seedFactory());
   }
 
+  /** Apply the player's handling preferences, now and to later runs. */
+  setHandling(handling: Handling): void {
+    this.#clearHeldInput();
+    this.#keyRepeat = new KeyRepeat(handling.dasMs, handling.arrMs);
+    this.#softDropFactor = handling.softDropFactor;
+    this.state.softDropFactor = handling.softDropFactor;
+  }
+
+  #newState(): GameState {
+    const state = createGame(this.#seedFactory());
+    state.softDropFactor = this.#softDropFactor;
+    return state;
+  }
+
   start(nowMs?: number): void {
-    this.state = createGame(this.#seedFactory());
+    this.state = this.#newState();
     this.phase = 'playing';
     this.elapsedMs = 0;
-    this.#gameOverNotified = false;
+    this.outcome = null;
     this.#lastNow = nowMs ?? null;
+    this.#clearHeldInput();
+  }
+
+  /** Choose the run type; ignored while a run is in progress. */
+  select(variant: RunVariant): void {
+    if (this.phase !== 'idle') return;
+    this.variant = variant;
+  }
+
+  /** Abandon the run without recording it and return to the menu. */
+  quit(): void {
+    this.state = this.#newState();
+    this.phase = 'idle';
+    this.elapsedMs = 0;
+    this.outcome = null;
     this.#clearHeldInput();
   }
 
@@ -101,11 +139,12 @@ export class GameSession {
     this.#lastNow = nowMs;
     if (this.phase !== 'playing') return [];
 
-    const dt = Math.min(Math.max(rawDt, 0), MAX_FRAME_MS);
+    let dt = Math.min(Math.max(rawDt, 0), MAX_FRAME_MS);
+    if (this.variant === 'ultra') dt = Math.min(dt, ULTRA_MS - this.elapsedMs);
     this.elapsedMs += dt;
     this.#processAutoRepeat(nowMs);
     const events = update(this.state, dt);
-    this.#checkGameOver();
+    this.#checkRunEnd();
     return events;
   }
 
@@ -157,7 +196,7 @@ export class GameSession {
         if (this.phase !== 'idle') this.start(nowMs);
         break;
     }
-    this.#checkGameOver();
+    this.#checkRunEnd();
     return true;
   }
 
@@ -225,6 +264,8 @@ export class GameSession {
 
   #processAutoRepeat(nowMs: number): void {
     this.#keyRepeat.tick(nowMs, (dir) => {
+      // Stop at walls: an instant (0ms) repeat would otherwise spin in place.
+      if (!canShift(this.state, dir === 'left' ? -1 : 1)) return false;
       this.#act(DIR_ACTION[dir]);
       return this.phase === 'playing';
     });
@@ -235,12 +276,20 @@ export class GameSession {
     this.#heldCodes.clear();
   }
 
-  #checkGameOver(): void {
-    if (this.phase === 'playing' && this.state.gameOver && !this.#gameOverNotified) {
-      this.#gameOverNotified = true;
-      this.phase = 'gameover';
-      this.#clearHeldInput();
-      this.#onGameOver?.(this.state);
-    }
+  #checkRunEnd(): void {
+    if (this.phase !== 'playing') return;
+    const outcome = this.#outcomeNow();
+    if (outcome === null) return;
+    this.outcome = outcome;
+    this.phase = 'gameover';
+    this.#clearHeldInput();
+    this.#onGameOver?.(this.state);
+  }
+
+  #outcomeNow(): RunOutcome | null {
+    if (this.variant === 'sprint' && this.state.lines >= SPRINT_LINES) return 'goal';
+    if (this.state.gameOver) return 'topout';
+    if (this.variant === 'ultra' && this.elapsedMs >= ULTRA_MS) return 'timeup';
+    return null;
   }
 }

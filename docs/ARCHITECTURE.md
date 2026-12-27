@@ -93,9 +93,15 @@ Files: `types.ts` (state/geometry), `pieces.ts` (shapes, SRS rotations/kicks),
   15 resets per piece (prevents infinite stall, allows floor play).
 - **Scoring (guideline):** lines `[0,100,300,500,800] × level` (level before the
   clear); soft drop 1/cell; hard drop 2/cell; combo bonus `50 × (streak−1) × level`;
-  back-to-back Tetris clears ×1.5. **T-spin detection/scoring is not in the approved
-  MVP scope** (revisited post-MVP; §12) — neither engine scoring nor the multiplayer
-  attack table has a T-spin bonus, and no code or test claims one.
+  back-to-back "difficult" clears (Tetris or T-spin) get 1.5 times the points.
+- **T-spins (post-MVP, approved 2026-12-26):** three-corner rule; the T's last
+  successful movement must be a rotation. Full when both corners beside the point are
+  blocked or the fifth wall kick was used, otherwise mini. Points times level: full
+  400/800/1200/1600, mini 100/200/400 for 0-3 lines. A spin that clears nothing neither
+  builds nor breaks back-to-back. Multiplayer attack: full single/double/triple send
+  2/4/6 rows, mini double 1, mini single 0, plus the existing combo and B2B bonuses.
+- **Handling:** DAS/ARR are client-only. Soft drop speed lives in `GameState`; in
+  multiplayer the client sends `mp:handling` and the server accepts only offered values.
 - **Input model:** the engine exposes discrete actions (`moveLeft`, `rotateCw`,
   `hardDrop`, `hold`, `softDropOn/Off`, …). DAS/ARR key-repeat belongs to the Phase 3
   input layer (recommended defaults there: DAS 150ms, ARR ~33ms), keeping the engine
@@ -220,8 +226,8 @@ factory (`app.ts` — HTTP + static + Socket.IO, used by both `index.ts` and tes
 
 ## 12. Phase 6 Decisions (Integration, Reliability, Mobile, Performance)
 
-- **T-spin scope resolved**: not in the approved MVP (`PROJECT_SPECIFICATION.md` §5).
-  Deferred notes in Phase 2/5 docs are superseded; no T-spin logic exists anywhere.
+- **T-spin scope resolved**: not in the approved MVP at the time. Added later with
+  explicit approval (see the rules section); earlier deferral notes are historical.
 - **Garbage timing clarified** (§7/§11): one engine insert point (lock step, after
   clears, before spawn); server Match queue flushes only after a lock, so attacks
   sent before lock N can be cancelled by N's clears, are flushed after N, and are

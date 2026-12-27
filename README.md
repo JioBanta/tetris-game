@@ -4,8 +4,10 @@ A modern Tetris game with single-player and real-time 2-player multiplayer, buil
 
 ## Features
 
+- **Solo modes** — endless Marathon, 40-line Sprint (fastest time) and two-minute Ultra (highest score), each with its own local records.
 - **Single-player** — guideline-style play with hold, next queue, ghost piece, lock delay, combos, back-to-back Tetris scoring, levels, and local high scores (`localStorage`).
 - **Multiplayer (2 players)** — create/join rooms by code, ready-up countdown, server-seeded matches, garbage attacks, rematch voting, reconnect grace with seat resume, and forfeit on timeout/leave.
+- **T-spins and handling** - rotate a T into a tight slot for bonus points and stronger 2P attacks; adjust slide delay, slide speed and soft drop under CONTROLS. Music is on by default.
 - **Deterministic engine** — seeded 7-bag randomizer; same seed + same inputs produce the same game on any machine. The identical pure-TypeScript engine runs in the browser and on the server.
 - **Controls** — keyboard (←/→ move, ↑/X rotate CW, Z rotate CCW, ↓ soft drop, Space hard drop, C hold, P/Esc pause, R restart) with DAS/ARR key repeat, plus on-screen touch controls on touch devices.
 - **Presentation** — Canvas 2D board rendering, DOM menus/HUD, sound effects, and adaptive music (mutable, persisted locally).
@@ -86,7 +88,7 @@ Backend (read at startup; all optional except where noted):
 | `SWEEP_INTERVAL_MS`  | `5000`  | `apps/server/src/index.ts` | Room reaping interval                                        |
 | `NODE_ENV`           | —       | convention                 | Set to `production` when deploying                           |
 
-Frontend: no environment variables are read in production (the client connects same-origin). `MP_SERVER_PORT` exists only for the Vite dev proxy.
+Frontend: `VITE_SERVER_URL` (optional, read at **build** time) is the backend's URL when the web app is hosted separately; leave it unset for same-origin. `MP_SERVER_PORT` exists only for the Vite dev proxy.
 
 ## Deployment
 
@@ -100,7 +102,18 @@ Recommended: **one web service** (Render, Railway, Fly.io, or a VPS/Docker host 
 
 Important: rooms and matches are held **in memory only** (no database). Run **exactly one instance** — multiple replicas can't see each other's rooms, and restarts clear active games.
 
-Splitting frontend (e.g. Vercel) and backend into separate services is possible but requires passing the backend URL to the web client at build time; it is not needed for this codebase, since the server already serves the frontend.
+### Hiding cold starts (Render free tier)
+
+A sleeping web service cannot serve its own loading screen, so host the page separately:
+
+1. Keep the web service above as the backend.
+2. Add a Render **Static Site** from the same repo:
+   - **Build command:** `npm ci && npm run build -w @tetris/web`
+   - **Publish directory:** `apps/web/dist`
+   - **Env:** `VITE_SERVER_URL=https://<your-backend>.onrender.com`
+3. Share the Static Site URL with players.
+
+The page then loads immediately and shows a "waking the blocks" screen until `/healthz` answers, with solo play available in the meantime. Redeploy the backend as well, so `/healthz` sends the CORS header the page needs.
 
 ## Project structure
 

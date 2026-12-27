@@ -19,8 +19,8 @@ const COLORS: Record<PieceType, { base: string; light: string; dark: string }> =
   L: { base: '#ff9733', light: '#ffd3a3', dark: '#a85a10' },
 };
 
-const BOARD_BG = '#07060c';
-const GRID_LINE = 'rgba(255, 92, 240, 0.07)';
+const BOARD_BG = '#0a0c16';
+const GRID_LINE = 'rgba(167, 169, 196, 0.08)';
 const GARBAGE_COLOR = { base: '#5a5d78', light: '#9a9db8', dark: '#2c2e40' };
 
 function colorsFor(type: PieceType | 'G'): { base: string; light: string; dark: string } {

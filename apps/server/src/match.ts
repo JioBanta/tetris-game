@@ -4,6 +4,7 @@ import {
   getActiveCells,
   getVisibleBoard,
   queueGarbage,
+  SOFT_DROP_FACTORS,
   update,
   type GameAction,
   type GameEvent,
@@ -20,6 +21,8 @@ const MAX_INPUTS_PER_SECOND = 120;
 
 /** Garbage per cleared line count (1..4) before bonuses. */
 const ATTACK_BASE = [0, 0, 1, 2, 4] as const;
+/** T-spins send more than plain clears of the same size. */
+const SPIN_ATTACK = { full: [0, 2, 4, 6], mini: [0, 0, 1] } as const;
 
 const VALID_ACTIONS: ReadonlySet<string> = new Set<GameAction>([
   'moveLeft',
@@ -158,6 +161,15 @@ export class Match {
     return 'ok';
   }
 
+  /** Apply a player's soft drop preference; unknown values are refused. */
+  setSoftDrop(playerId: string, factor: unknown): boolean {
+    if (typeof factor !== 'number' || !SOFT_DROP_FACTORS.includes(factor)) return false;
+    const player = this.#players.find((p) => p.id === playerId);
+    if (player === undefined) return false;
+    player.state.softDropFactor = factor;
+    return true;
+  }
+
   /** Advance both simulations by exactly one fixed tick. */
   tick(): void {
     if (!this.#started || this.#ended) return;
@@ -221,7 +233,8 @@ export class Match {
     for (const event of events) {
       if (event.type === 'lineClear') {
         if (opponent === undefined) continue;
-        const base = ATTACK_BASE[event.lines] ?? 0;
+        const table: readonly number[] = event.spin ? SPIN_ATTACK[event.spin] : ATTACK_BASE;
+        const base = table[event.lines] ?? 0;
         const combo = Math.min(Math.max(0, player.state.comboStreak - 1), 3);
         const backToBack = event.backToBack ? 1 : 0;
         const attack = base + combo + backToBack;

@@ -455,3 +455,48 @@ supersede them with a new dated entry.)_
   Tooling note: with Node 24.22.1, `npx vitest run` fails at suite load for *every* file (pre-existing,
   unrelated to this work: "Cannot read properties of undefined (reading 'config')"); `--pool=vmThreads`
   runs all tests. Repo config left unchanged.
+
+## Cold-start loading screen (2026-12-26)
+
+- **Implemented:** optional `VITE_SERVER_URL` for hosting the web app apart from the server,
+  a "waking the blocks" screen with solo fallback, and CORS on `/healthz`.
+- **Verified locally:** unit tests, typecheck, lint, build, 38 e2e tests, and a simulated cold
+  start (server launched after the page).
+- **Not tested:** a real Render cold start; the Static Site is not deployed yet.
+
+## Solo run modes and HUD (2026-12-26)
+
+- **Implemented:** Sprint (40 lines) and Ultra (2:00) alongside Marathon, each with its own
+  local records; goal bar with combo and back-to-back indicators; per-level well colour;
+  Perfect Clear callout (no bonus points); pieces-per-second stat; main-menu button.
+  Engine, protocol and multiplayer rules are unchanged.
+- **Verified locally:** 167 unit tests, 39 e2e tests, typecheck, lint, build; an Ultra run to
+  time-up in a browser with a fast-forwarded clock.
+- **Not tested:** a finished 40-line Sprint in a browser (end condition covered by unit tests);
+  real phone hardware.
+
+## T-spins, handling settings, music default (2026-12-26)
+
+- **Implemented:** T-spins in solo and 2P (approved scope change), Controls dialog for slide
+  delay, slide repeat and soft drop speed, background music on by default. Engine 0.4.0.
+- **Verified locally:** 178 unit tests, 40 e2e tests, typecheck, lint, build. The desktop
+  accessibility e2e test timed out once and passed on every rerun.
+- **Not tested:** T-spins and custom handling by hand, or in a live 2P match in a browser.
+
+## Visual restyle and engagement plan (2026-12-26)
+
+- **Implemented:** new fonts and cards, rounded blocks, window-fitted layout on desktop and
+  phone; comparison with your best, and the live best-score target
+  (see `ENGAGEMENT_PLAN.md`).
+- **Verified locally:** 183 unit tests, 41 e2e tests, typecheck, lint, build, screenshots.
+- **Not tested:** real phone hardware; player response.
+- **Removed on request:** the Marathon start level picker and the key hint line on the main menu.
+- **Header and mode picker:** a SOLO / 2P switch plus icon buttons for music, sound,
+  audio settings and controls; run types listed one per row. Removed "EST. 1984" and the
+  run description line.
+- **Menus:** arrow keys choose the run type and move between pause / game-over buttons;
+  Space starts the selected run even when its button still has focus.
+- **Blocks:** restored the original bevelled style on request.
+- **Background:** a still, faint block grid and a soft glow in the level colour.
+  Drifting pieces were tried and dropped as distracting.
+- **Pause:** the side panel buttons show only during play, not beside the pause menu.

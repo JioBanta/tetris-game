@@ -1,4 +1,12 @@
+import type { RunVariant } from './variants.js';
+
 export const HIGH_SCORE_KEY = 'tetris.highscores.v1';
+/** Each run type keeps its own table; marathon keeps the original key. */
+export const RECORD_KEYS: Record<RunVariant, string> = {
+  marathon: HIGH_SCORE_KEY,
+  sprint: 'tetris.sprint.v1',
+  ultra: 'tetris.ultra.v1',
+};
 export const MAX_SCORES = 10;
 
 export interface ScoreEntry {
@@ -7,6 +15,8 @@ export interface ScoreEntry {
   level: number;
   /** ISO-8601 timestamp of the run. */
   date: string;
+  /** Finishing time; present on sprint records, which rank by it. */
+  timeMs?: number;
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -31,17 +41,27 @@ function isValidEntry(value: unknown): value is ScoreEntry {
   );
 }
 
+function ranking(variant: RunVariant): (a: ScoreEntry, b: ScoreEntry) => number {
+  return variant === 'sprint'
+    ? (a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity)
+    : (a, b) => b.score - a.score;
+}
+
 /** Load high scores, tolerating missing/corrupt data (returns []). */
-export function loadScores(storage: StorageLike | null = defaultStorage()): ScoreEntry[] {
+export function loadScores(
+  storage: StorageLike | null = defaultStorage(),
+  variant: RunVariant = 'marathon',
+): ScoreEntry[] {
   if (storage === null) return [];
   try {
-    const raw = storage.getItem(HIGH_SCORE_KEY);
+    const raw = storage.getItem(RECORD_KEYS[variant]);
     if (raw === null) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter(isValidEntry)
-      .sort((a, b) => b.score - a.score)
+      .filter((e) => variant !== 'sprint' || Number.isFinite(e.timeMs))
+      .sort(ranking(variant))
       .slice(0, MAX_SCORES);
   } catch {
     return [];
@@ -55,14 +75,15 @@ export function loadScores(storage: StorageLike | null = defaultStorage()): Scor
 export function saveScore(
   entry: ScoreEntry,
   storage: StorageLike | null = defaultStorage(),
+  variant: RunVariant = 'marathon',
 ): { scores: ScoreEntry[]; isBest: boolean } {
-  const scores = [...loadScores(storage), entry]
-    .sort((a, b) => b.score - a.score)
+  const scores = [...loadScores(storage, variant), entry]
+    .sort(ranking(variant))
     .slice(0, MAX_SCORES);
   const isBest = scores[0] === entry;
   if (storage !== null) {
     try {
-      storage.setItem(HIGH_SCORE_KEY, JSON.stringify(scores));
+      storage.setItem(RECORD_KEYS[variant], JSON.stringify(scores));
     } catch {
       // Persistence is best-effort; gameplay must continue regardless.
     }

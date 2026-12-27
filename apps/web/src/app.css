@@ -1,17 +1,20 @@
 :root {
-  /* CGA cabinet palette: the entire chrome is these four colors + paper. */
-  --ink: #05060a;
-  --coal: #0b0d18;
-  --coal-2: #121528;
-  --line: #262b45;
-  --paper: #e9e7f2;
-  --dim: #9392ad;
-  --magenta: #ff5cf0;
-  --cyan: #4ff5f0;
-  --yellow: #ffd93d;
+  --ink: #090b14;
+  --coal: #131627;
+  --coal-2: #1c2036;
+  --line: #2d3252;
+  --paper: #f1f0f8;
+  --dim: #a7a9c4;
+  --magenta: #f27ae8;
+  --cyan: #52e5ea;
+  --yellow: #ffd45c;
 
-  --font-display: 'Silkscreen', 'Courier New', monospace;
-  --font-mono: 'Space Mono', 'Courier New', ui-monospace, monospace;
+  --font-display: 'Chakra Petch', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 10px 30px rgb(0 0 0 / 35%);
 
   color-scheme: dark;
 }
@@ -34,16 +37,12 @@ body {
   margin: 0;
   min-height: 100dvh;
   color: var(--paper);
-  font-family: var(--font-mono);
-  background-color: var(--ink);
-  /* Faint dithered texture, the CGA way of faking a backdrop. */
-  background-image: conic-gradient(
-    rgb(255 255 255 / 2.2%) 25%,
-    transparent 0 50%,
-    rgb(255 255 255 / 2.2%) 0 75%,
-    transparent 0
-  );
-  background-size: 4px 4px;
+  font-family: var(--font-body);
+  background:
+    radial-gradient(60rem 40rem at 12% -10%, rgb(82 229 234 / 10%), transparent 70%),
+    radial-gradient(60rem 40rem at 92% 0%, rgb(242 122 232 / 10%), transparent 70%), var(--ink);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
@@ -138,10 +137,21 @@ button {
   }
 }
 
+/* Read by assistive tech, not drawn: the names behind icon buttons. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Buttons physically press in. */
 button.btn,
 button.tab,
-button.sfx-btn {
+button.sfx-btn,
+button.icon-btn {
   transition:
     transform 70ms ease,
     box-shadow 70ms ease,
@@ -151,9 +161,9 @@ button.sfx-btn {
 }
 
 button.btn:active:not(:disabled),
-button.tab:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #000;
+button.tab:active,
+button.icon-btn:active {
+  transform: translateY(1px);
 }
 
 @media (prefers-reduced-motion: reduce) {

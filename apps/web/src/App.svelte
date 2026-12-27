@@ -7,6 +7,18 @@
   import { BoardFx, BoardSnapshot } from './game/fx.js';
   import { GameSession, type Phase } from './game/session.js';
   import { loadScores, saveScore, type ScoreEntry } from './game/storage.js';
+  import {
+    compareToBest,
+    formatClock,
+    goalStatus,
+    liveTarget,
+    VARIANTS,
+    type RunVariant,
+  } from './game/variants.js';
+  import Backdrop from './components/Backdrop.svelte';
+  import GoalBar from './components/GoalBar.svelte';
+  import HandlingDialog from './components/HandlingDialog.svelte';
+  import { loadHandling, saveHandling, type Handling } from './game/handling.js';
   import { FeedbackQueue, cuesFromEvents, type Cue } from './game/feedback.js';
   import {
     getSoundMuted,
@@ -32,6 +44,8 @@
   } from './game/audio.js';
   import TouchControls from './components/TouchControls.svelte';
   import MultiplayerLobby from './mp/MultiplayerLobby.svelte';
+  import ServerWakeLoader from './components/ServerWakeLoader.svelte';
+  import { SERVER_URL, waitForServer } from './mp/wake.js';
 
   const roomParam = new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '';
   let mode = $state<'single' | 'multi'>(roomParam.length === 6 ? 'multi' : 'single');
@@ -40,7 +54,44 @@
     if (mode === next) return;
     if (mode === 'single' && session.phase === 'playing') session.pause();
     mode = next;
+    // The server may have dozed off again while the player was in solo.
+    if (next === 'multi' && (serverStatus === 'ready' || serverStatus === 'failed')) wakeServer();
     syncHud();
+  }
+
+  // Cold start: only relevant when the server is hosted apart from this page.
+  type ServerStatus = 'checking' | 'waking' | 'ready' | 'failed';
+  let serverStatus = $state<ServerStatus>(SERVER_URL === '' ? 'ready' : 'checking');
+  let wakeStartedAt = $state(0);
+  let wakeDismissed = $state(false);
+  let wakeAbort: AbortController | null = null;
+  const showWake = $derived(
+    (serverStatus === 'waking' || serverStatus === 'failed') &&
+      (mode === 'multi' || !wakeDismissed),
+  );
+
+  function wakeServer(): void {
+    if (SERVER_URL === '') return;
+    wakeAbort?.abort();
+    const abort = new AbortController();
+    wakeAbort = abort;
+    serverStatus = 'checking';
+    wakeStartedAt = Date.now();
+    // An awake server replies quickly; don't flash the loader for it.
+    const slow = setTimeout(() => {
+      if (abort.signal.aborted) return;
+      serverStatus = 'waking';
+      if (!wakeDismissed) session.autoPause();
+    }, 800);
+    void waitForServer(SERVER_URL, { signal: abort.signal }).then((result) => {
+      clearTimeout(slow);
+      if (result !== 'aborted') serverStatus = result === 'ready' ? 'ready' : 'failed';
+    });
+  }
+
+  function playSoloWhileWaking(): void {
+    wakeDismissed = true;
+    switchMode('single');
   }
 
   interface Hud {
@@ -49,12 +100,30 @@
     level: number;
     pieces: number;
     elapsedMs: number;
+    combo: number;
+    backToBack: boolean;
   }
 
   let phase = $state<Phase>('idle');
-  let hud = $state<Hud>({ score: 0, lines: 0, level: 1, pieces: 0, elapsedMs: 0 });
+  let hud = $state<Hud>({
+    score: 0,
+    lines: 0,
+    level: 1,
+    pieces: 0,
+    elapsedMs: 0,
+    combo: 0,
+    backToBack: false,
+  });
+  let variant = $state<RunVariant>('marathon');
+  let outcome = $state<GameSession['outcome']>(null);
+  /** The well takes on a new colour each level. */
+  const LEVEL_TINTS = ['#4ff5f0', '#4be04b', '#ffd93d', '#ff9733', '#ff5cf0', '#5b8cff'];
   let scores = $state<ScoreEntry[]>(loadScores());
   let newBest = $state(false);
+  /** The best as it stood when this run began, so the chase has a fixed target. */
+  let runBest = $state.raw<ScoreEntry | undefined>(loadScores()[0]);
+  let passedBest = false;
+  let comparison = $state('');
   let sfxMuted = $state(getSoundMuted());
   let musicOn = $state(getMusicEnabled());
   let audioOpen = $state(false);
@@ -88,20 +157,111 @@
 
   const session = new GameSession({
     onGameOver: (state) => {
-      const result = saveScore({
-        score: state.score,
-        lines: state.lines,
-        level: state.level,
-        date: new Date().toISOString(),
-      });
+      if (session.outcome !== 'topout') playSound('level'); // topping out has its own sound
+      // A sprint or ultra only ranks when it was played to the end.
+      const ranked =
+        session.variant === 'marathon' ||
+        session.outcome === (session.variant === 'sprint' ? 'goal' : 'timeup');
+      comparison = compareToBest(
+        session.variant,
+        { score: state.score, lines: state.lines, elapsedMs: session.elapsedMs, finished: ranked },
+        loadScores(undefined, session.variant)[0],
+      );
+      if (!ranked) return;
+      const result = saveScore(
+        {
+          score: state.score,
+          lines: state.lines,
+          level: state.level,
+          date: new Date().toISOString(),
+          ...(session.variant === 'sprint' ? { timeMs: session.elapsedMs } : {}),
+        },
+        undefined,
+        session.variant,
+      );
       scores = result.scores;
-      newBest = result.isBest && state.score > 0;
+      newBest = result.isBest && (session.variant === 'sprint' || state.score > 0);
     },
     onAction: (action, info) => handleAction(action, info),
   });
 
+  function selectVariant(next: RunVariant): void {
+    session.select(next);
+    variant = session.variant;
+    scores = loadScores(undefined, variant);
+    syncHud();
+  }
+
+  function quitRun(event: MouseEvent): void {
+    session.quit();
+    newBest = false;
+    (event.currentTarget as HTMLButtonElement).blur();
+    syncHud();
+  }
+
+  /** Let Enter/Space press the focused menu button instead of starting a run. */
+  function keepKey(event: KeyboardEvent): void {
+    if (event.code === 'Enter' || event.code === 'Space') event.stopPropagation();
+  }
+
+  /** Enter/Space select another run type, and start the run on the selected one. */
+  function variantKey(event: KeyboardEvent, id: RunVariant): void {
+    if (id !== variant) keepKey(event);
+  }
+
+  /**
+   * Arrow keys in a menu: change the run type on the start screen, or move
+   * between the buttons when paused or finished. A held key is ignored, so one
+   * still down from play does not move the choice.
+   */
+  function menuKey(event: KeyboardEvent): boolean {
+    const back = event.code === 'ArrowUp' || event.code === 'ArrowLeft';
+    const forward = event.code === 'ArrowDown' || event.code === 'ArrowRight';
+    if ((!back && !forward) || session.phase === 'playing') return false;
+    event.preventDefault();
+    if (event.repeat) return true;
+
+    const step = back ? -1 : 1;
+    const wrap = (index: number, length: number): number => (index + step + length) % length;
+    if (session.phase === 'idle') {
+      const index = VARIANTS.findIndex((option) => option.id === session.variant);
+      const next = VARIANTS[wrap(index, VARIANTS.length)]!.id;
+      selectVariant(next);
+      bezelEl?.querySelector<HTMLButtonElement>(`[data-testid="variant-${next}"]`)?.focus();
+    } else {
+      const buttons = [...(bezelEl?.querySelectorAll<HTMLButtonElement>('.overlay button') ?? [])];
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      // With nothing chosen yet, the first press lands on the main action.
+      buttons[index === -1 ? 0 : wrap(index, buttons.length)]?.focus();
+    }
+    return true;
+  }
+
+  let handling = $state.raw(loadHandling());
+  let handlingOpen = $state(false);
+
+  function openHandling(event: MouseEvent): void {
+    (event.currentTarget as HTMLButtonElement).blur();
+    if (session.phase === 'playing') session.pause();
+    syncHud();
+    handlingOpen = true;
+    setAudioDialogOpen(true); // the shared "a dialog owns the keyboard" flag
+  }
+
+  function closeHandling(): void {
+    handlingOpen = false;
+    setAudioDialogOpen(false);
+  }
+
+  function changeHandling(next: Handling): void {
+    handling = next;
+    saveHandling(next);
+    session.setHandling(next);
+  }
+
   function syncHud(): void {
     phase = session.phase;
+    outcome = session.outcome;
     const s = session.state;
     const next: Hud = {
       score: s.score,
@@ -109,6 +269,8 @@
       level: s.level,
       pieces: s.piecesPlaced,
       elapsedMs: session.elapsedMs,
+      combo: s.comboStreak,
+      backToBack: s.backToBack,
     };
     if (next.score - hud.score >= 40) scoreBump += 1; // chunky gains pop; soft-drop ticks don't
     if (
@@ -116,7 +278,9 @@
       next.lines !== hud.lines ||
       next.level !== hud.level ||
       next.pieces !== hud.pieces ||
-      next.elapsedMs !== hud.elapsedMs
+      next.elapsedMs !== hud.elapsedMs ||
+      next.combo !== hud.combo ||
+      next.backToBack !== hud.backToBack
     ) {
       hud = next;
     }
@@ -147,17 +311,21 @@
     if (events.length === 0) return;
     const nowMs = performance.now();
     fx.onEvents(events, snapshot.rows, nowMs);
-    for (const spec of cuesFromEvents(events)) cueQueue.push(spec, nowMs);
+    const boardEmpty = session.state.board.every((row) => row.every((cell) => cell === null));
+    for (const spec of cuesFromEvents(events, { boardEmpty })) cueQueue.push(spec, nowMs);
     // Spawns inside a lock/hold batch stay silent to avoid sound clutter.
     const hasImpact = events.some(
       (event) => event.type === 'hardDrop' || event.type === 'lock' || event.type === 'hold',
     );
     for (const event of events) {
       if (event.type === 'lineClear') {
-        flash = { id: (flashSeq += 1), kind: event.lines === 4 ? 'tetris' : 'line', at: nowMs };
-        if (event.lines === 4) playSound('tetris');
+        const big = event.lines === 4 || event.spin !== undefined;
+        flash = { id: (flashSeq += 1), kind: big ? 'tetris' : 'line', at: nowMs };
+        if (big) playSound('tetris');
         else playSound('clear', event.lines);
         if (event.comboBonus > 0) playSound('combo', Math.max(1, session.state.comboStreak - 1));
+      } else if (event.type === 'tSpin') {
+        playSound('combo', 1);
       } else if (event.type === 'levelUp') {
         levelPulse = { id: (flashSeq += 1), at: nowMs };
         playSound('level');
@@ -243,13 +411,6 @@
     syncHud();
   }
 
-  function formatTime(ms: number): string {
-    const total = Math.floor(ms / 1000);
-    const minutes = Math.floor(total / 60);
-    const seconds = total % 60;
-    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-
   function padScore(value: number): string {
     return String(Math.max(0, Math.floor(value))).padStart(6, '0');
   }
@@ -268,6 +429,8 @@
 
   onMount(() => {
     let rafId = 0;
+    wakeServer();
+    session.setHandling(handling);
     installAudioUnlock();
     const unlockMusic = (): void => {
       if (musicOn) startMusic();
@@ -284,6 +447,8 @@
       if (session.state !== lastState) {
         // A new run began (button, Space/Enter, or R): clear leftovers and announce it.
         lastState = session.state;
+        runBest = scores[0];
+        passedBest = false;
         fx.reset();
         cueQueue.clear();
         cue = null;
@@ -303,6 +468,18 @@
       }
       syncHud();
       const state = session.state;
+      if (
+        !passedBest &&
+        session.variant !== 'sprint' &&
+        runBest !== undefined &&
+        runBest.score > 0 &&
+        state.score > runBest.score
+      ) {
+        passedBest = true;
+        cueQueue.clear(); // only the head of the queue shows
+        cueQueue.push({ text: 'NEW BEST!', tone: 'yellow' }, performance.now());
+        playSound('level');
+      }
 
       // Soft-drop row ticks (keyboard or touch) from the predicted state.
       const activeY = state.active?.y ?? null;
@@ -386,7 +563,8 @@
     rafId = requestAnimationFrame(frame);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (mode !== 'single' || audioOpen) return;
+      if (mode !== 'single' || audioOpen || handlingOpen || showWake) return;
+      if (menuKey(e)) return;
       if (session.keyDown(e.code, performance.now())) {
         e.preventDefault();
         syncHud();
@@ -410,6 +588,7 @@
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
+      wakeAbort?.abort();
       cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -422,11 +601,22 @@
   });
 </script>
 
-<main class="cabinet" data-phase={phase}>
+{#if showWake}
+  <ServerWakeLoader
+    failed={serverStatus === 'failed'}
+    startedAt={wakeStartedAt}
+    onRetry={wakeServer}
+    onPlaySolo={playSoloWhileWaking}
+  />
+{/if}
+
+<Backdrop tint={LEVEL_TINTS[(hud.level - 1) % LEVEL_TINTS.length]!} />
+
+<main class="cabinet" data-phase={phase} inert={showWake}>
   <header class="marquee">
     <div class="brand">
       <h1 class="wordmark">TETRIS</h1>
-      <p class="build">BLOCK SYSTEM · EST. 1984</p>
+      <p class="build">BLOCK SYSTEM</p>
     </div>
 
     <dl class="readout">
@@ -440,46 +630,17 @@
       {/if}
       <div class="readout-cell best">
         <dt>BEST</dt>
-        <dd>{padScore(scores[0]?.score ?? 0)}</dd>
+        <dd>
+          {#if variant === 'sprint'}
+            {scores[0]?.timeMs === undefined ? '--:--.--' : formatClock(scores[0].timeMs, true)}
+          {:else}
+            {padScore(scores[0]?.score ?? 0)}
+          {/if}
+        </dd>
       </div>
     </dl>
 
     <div class="marquee-actions">
-      <button
-        type="button"
-        class="sfx-btn"
-        bind:this={audioButton}
-        aria-haspopup="dialog"
-        aria-expanded={audioOpen}
-        data-testid="audio-settings-toggle"
-        onclick={toggleAudioPanel}
-      >
-        AUDIO
-      </button>
-      <button
-        type="button"
-        class="sfx-btn"
-        aria-pressed={musicOn}
-        title={musicOn
-          ? 'Background music is on — activate to turn off'
-          : 'Background music is off — activate to turn on'}
-        data-testid="music-toggle"
-        onclick={toggleMusic}
-      >
-        {musicOn ? 'MUSIC ON' : 'MUSIC OFF'}
-      </button>
-      <button
-        type="button"
-        class="sfx-btn"
-        aria-pressed={!sfxMuted}
-        title={sfxMuted
-          ? 'Sound effects are off — activate to unmute'
-          : 'Sound effects are on — activate to mute'}
-        data-testid="sfx-toggle"
-        onclick={toggleSfx}
-      >
-        {sfxMuted ? 'SFX OFF' : 'SFX ON'}
-      </button>
       <nav class="mode-tabs" aria-label="Game mode">
         <button
           class="tab"
@@ -500,6 +661,75 @@
           2P VERSUS
         </button>
       </nav>
+
+      <div class="tools" role="group" aria-label="Sound and controls">
+        <button
+          type="button"
+          class="icon-btn"
+          aria-pressed={musicOn}
+          title={musicOn ? 'Music on' : 'Music off'}
+          data-testid="music-toggle"
+          onclick={toggleMusic}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18V5l11-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="17" cy="16" r="3" />
+            {#if !musicOn}<path d="M3 3l18 18" />{/if}
+          </svg>
+          <span class="sr-only">{musicOn ? 'MUSIC ON' : 'MUSIC OFF'}</span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          aria-pressed={!sfxMuted}
+          title={sfxMuted ? 'Sound effects off' : 'Sound effects on'}
+          data-testid="sfx-toggle"
+          onclick={toggleSfx}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4z" />
+            {#if sfxMuted}
+              <path d="m16 9 6 6m0-6-6 6" />
+            {:else}
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+            {/if}
+          </svg>
+          <span class="sr-only">{sfxMuted ? 'SFX OFF' : 'SFX ON'}</span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          bind:this={audioButton}
+          aria-haspopup="dialog"
+          aria-expanded={audioOpen}
+          title="Audio settings"
+          data-testid="audio-settings-toggle"
+          onclick={toggleAudioPanel}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1" />
+            <circle cx="15" cy="6" r="2" />
+            <circle cx="9" cy="12" r="2" />
+            <circle cx="17" cy="18" r="2" />
+          </svg>
+          <span class="sr-only">AUDIO SETTINGS</span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          aria-haspopup="dialog"
+          title="Controls"
+          data-testid="handling-toggle"
+          onclick={openHandling}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="12" rx="2" />
+            <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" />
+          </svg>
+          <span class="sr-only">CONTROLS</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -590,17 +820,21 @@
           </span>
         </label>
         <p class="audio-note">
-          Changes apply live and are saved for this browser. The marquee MUSIC / SFX buttons are
-          quick mutes.
+          Changes apply live and are saved for this browser. The music and speaker buttons in the
+          header are quick mutes.
         </p>
       </div>
     </div>
   {/if}
 
-  <div class="stripe" aria-hidden="true"></div>
+  {#if handlingOpen}
+    <HandlingDialog {handling} onChange={changeHandling} onClose={closeHandling} />
+  {/if}
 
   {#if mode === 'multi'}
-    <MultiplayerLobby initialCode={roomParam} />
+    {#if serverStatus === 'ready'}
+      <MultiplayerLobby initialCode={roomParam} />
+    {/if}
   {:else}
     <div class="stage">
       <aside class="rail rail-left">
@@ -651,7 +885,19 @@
       </aside>
 
       <div class="board-column">
-        <div class="bezel" class:danger class:dead={phase === 'gameover'} bind:this={bezelEl}>
+        <GoalBar
+          goal={goalStatus(variant, hud)}
+          combo={hud.combo}
+          backToBack={hud.backToBack}
+          target={phase === 'gameover' ? null : liveTarget(variant, hud.score, runBest)}
+        />
+        <div
+          class="bezel"
+          class:danger
+          class:dead={phase === 'gameover' && outcome === 'topout'}
+          style:--tint={LEVEL_TINTS[(hud.level - 1) % LEVEL_TINTS.length]}
+          bind:this={bezelEl}
+        >
           <canvas
             bind:this={boardCanvas}
             data-testid="game-board"
@@ -681,12 +927,28 @@
           {#if phase === 'idle'}
             <div class="overlay" data-testid="overlay" role="status">
               <h2 class="overlay-title">READY?</h2>
-              <p class="overlay-copy">Clear lines. Chase the high score.</p>
-              <button class="btn primary pulse" onclick={startGame}>Play</button>
-              <p class="overlay-copy keys-only blink">PRESS SPACE TO START</p>
-              <p class="overlay-copy keys-only" data-testid="kbd-hint">
-                ← → move · ↑/X rotate · Z ccw · ↓ soft · Space drop · C hold · P pause
-              </p>
+              <div class="variants" role="group" aria-label="Run type">
+                {#each VARIANTS as option (option.id)}
+                  <button
+                    type="button"
+                    class="btn variant"
+                    class:active={variant === option.id}
+                    aria-pressed={variant === option.id}
+                    data-testid="variant-{option.id}"
+                    onclick={() => selectVariant(option.id)}
+                    onkeydown={(event) => variantKey(event, option.id)}
+                  >
+                    <span class="variant-name">{option.name}</span>
+                    <span class="variant-detail">{option.detail}</span>
+                  </button>
+                {/each}
+              </div>
+              <button class="btn primary pulse play" onclick={startGame} onkeydown={keepKey}>
+                Play
+              </button>
+              <button type="button" class="overlay-copy press keys-only blink" onclick={startGame}>
+                PRESS SPACE TO START
+              </button>
               <p class="overlay-copy touch-only" data-testid="touch-hint">
                 Use the touch deck under the board to move, rotate and drop.
               </p>
@@ -697,23 +959,43 @@
           {:else if phase === 'paused'}
             <div class="overlay" data-testid="overlay" role="status">
               <h2 class="overlay-title">PAUSED</h2>
-              <button class="btn primary" onclick={togglePause}>Resume</button>
-              <button class="btn" onclick={startGame}>Restart</button>
+              <button class="btn primary" onclick={togglePause} onkeydown={keepKey}>Resume</button>
+              <button class="btn" onclick={startGame} onkeydown={keepKey}>Restart</button>
+              <button class="btn" onclick={quitRun} onkeydown={keepKey}>Main menu</button>
               <p class="overlay-copy keys-only">P or Enter to resume</p>
             </div>
           {:else if phase === 'gameover'}
             <div class="overlay delayed" data-testid="overlay" role="status">
-              <h2 class="overlay-title over">GAME OVER</h2>
-              {#if newBest}<p class="new-best">★ NEW HIGH SCORE</p>{/if}
+              <h2 class="overlay-title" class:over={outcome === 'topout'}>
+                {outcome === 'goal' ? 'FINISHED!' : outcome === 'timeup' ? 'TIME UP!' : 'GAME OVER'}
+              </h2>
+              {#if newBest}
+                <p class="new-best">★ NEW {variant === 'sprint' ? 'BEST TIME' : 'HIGH SCORE'}</p>
+              {/if}
+              {#if variant === 'sprint'}
+                <p class="overlay-copy">
+                  {#if outcome === 'goal'}
+                    Time <strong class="final" data-testid="final-time">
+                      {formatClock(hud.elapsedMs, true)}
+                    </strong>
+                  {:else}
+                    Reach 40 lines to set a time.
+                  {/if}
+                </p>
+              {/if}
               <p class="overlay-copy">
                 Score <strong class="final" data-testid="final-score">
                   {hud.score.toLocaleString()}
                 </strong>
               </p>
+              <p class="overlay-copy" data-testid="comparison">{comparison}</p>
               <p class="run-summary">
-                {hud.lines} LINES · LEVEL {hud.level} · {formatTime(hud.elapsedMs)}
+                {hud.lines} LINES · LEVEL {hud.level} · {formatClock(hud.elapsedMs)}
               </p>
-              <button class="btn primary" onclick={startGame}>Play again</button>
+              <button class="btn primary" onclick={startGame} onkeydown={keepKey}>
+                Play again
+              </button>
+              <button class="btn" onclick={quitRun} onkeydown={keepKey}>Change mode</button>
               {@render ScoreList(scores)}
             </div>
           {/if}
@@ -753,16 +1035,20 @@
             </div>
             <div>
               <dt>TIME</dt>
-              <dd data-testid="time">{formatTime(hud.elapsedMs)}</dd>
+              <dd data-testid="time">{formatClock(hud.elapsedMs)}</dd>
+            </div>
+            <div>
+              <dt title="Pieces per second">PPS</dt>
+              <dd>
+                {hud.elapsedMs > 0 ? ((hud.pieces * 1000) / hud.elapsedMs).toFixed(2) : '0.00'}
+              </dd>
             </div>
           </dl>
         </section>
 
-        {#if phase === 'playing' || phase === 'paused'}
+        {#if phase === 'playing'}
           <section class="box box-actions">
-            <button class="btn" onclick={togglePause}>
-              {phase === 'playing' ? 'PAUSE' : 'RESUME'}
-            </button>
+            <button class="btn" onclick={togglePause}>PAUSE</button>
             <button class="btn" onclick={startGame}>RESET</button>
           </section>
         {/if}
@@ -776,7 +1062,11 @@
     {#each list.slice(0, 5) as entry, i (i)}
       <li>
         <span class="rank">{i + 1}.</span>
-        <strong>{entry.score.toLocaleString()}</strong>
+        <strong>
+          {entry.timeMs === undefined
+            ? entry.score.toLocaleString()
+            : formatClock(entry.timeMs, true)}
+        </strong>
         <span class="meta">LV {entry.level} · {entry.lines} LN</span>
       </li>
     {/each}
@@ -800,10 +1090,9 @@
     flex-wrap: wrap;
     padding: 10px 16px;
     background: var(--coal);
-    border: 3px solid #000;
-    box-shadow:
-      inset 0 0 0 2px var(--line),
-      0 5px 0 #000;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
   }
 
   .wordmark {
@@ -811,18 +1100,15 @@
     font-family: var(--font-display);
     font-weight: 700;
     font-size: clamp(22px, 3.2vw, 34px);
-    letter-spacing: 0.16em;
+    letter-spacing: 0.08em;
     line-height: 1;
     color: var(--paper);
-    text-shadow:
-      2px 0 0 rgb(255 92 240 / 55%),
-      -2px 0 0 rgb(79 245 240 / 55%);
   }
 
   .build {
     margin: 6px 0 0;
-    font-size: 10px;
-    letter-spacing: 0.28em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -840,8 +1126,8 @@
   }
 
   .readout-cell dt {
-    font-size: 10px;
-    letter-spacing: 0.3em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -849,7 +1135,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: clamp(18px, 2.4vw, 26px);
-    letter-spacing: 0.12em;
+    letter-spacing: 0.04em;
     line-height: 1;
     color: var(--cyan);
     font-variant-numeric: tabular-nums;
@@ -868,13 +1154,15 @@
   }
 
   .sfx-btn {
+    border-radius: var(--radius-sm);
+    font-weight: 600;
     background: transparent;
     color: var(--dim);
-    border: 2px solid var(--line);
-    padding: 7px 9px;
+    border: 1px solid var(--line);
+    padding: 8px 12px;
     font-family: var(--font-display);
-    font-size: 9px;
-    letter-spacing: 0.12em;
+    font-size: 12px;
+    letter-spacing: 0.04em;
     cursor: pointer;
   }
 
@@ -883,54 +1171,71 @@
     border-color: var(--magenta);
   }
 
-  .sfx-btn[aria-pressed='true'] {
-    color: var(--cyan);
-    border-color: var(--cyan);
+  .mode-tabs,
+  .tools {
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 12px;
   }
 
-  .mode-tabs {
-    display: flex;
-    gap: 8px;
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 34px;
+    padding: 0;
+    background: transparent;
+    color: var(--dim);
+    border: 0;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .icon-btn svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .icon-btn:hover {
+    color: var(--paper);
+    background: var(--coal-2);
+  }
+
+  .icon-btn[aria-pressed='true'] {
+    color: var(--cyan);
   }
 
   .tab {
-    background: var(--coal-2);
+    background: transparent;
     color: var(--dim);
-    border: 2px solid var(--line);
-    padding: 7px 14px;
+    border: 0;
+    height: 34px;
+    padding: 0 14px;
     font-family: var(--font-display);
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 13px;
+    letter-spacing: 0.04em;
     cursor: pointer;
-    box-shadow: 0 3px 0 #000;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-transform: uppercase;
   }
 
   .tab:hover {
     color: var(--paper);
-    border-color: var(--magenta);
+    background: var(--coal-2);
   }
 
   .tab.active {
     background: var(--cyan);
-    border-color: var(--cyan);
     color: var(--ink);
-  }
-
-  /* ---------- dithered stripe: the one piece of pure ornament, drawn the CGA way ---------- */
-
-  .stripe {
-    height: 10px;
-    margin: 6px 0 0;
-    border: 2px solid #000;
-    border-top: 0;
-    background-image: conic-gradient(
-      var(--magenta) 25%,
-      var(--ink) 0 50%,
-      var(--magenta) 0 75%,
-      var(--ink) 0
-    );
-    background-size: 10px 10px;
-    opacity: 0.55;
   }
 
   /* ---------- stage ---------- */
@@ -952,10 +1257,9 @@
   .box {
     position: relative;
     background: var(--coal);
-    border: 2px solid #000;
-    box-shadow:
-      inset 0 0 0 2px var(--line),
-      0 4px 0 #000;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
     padding: 12px;
   }
 
@@ -966,8 +1270,8 @@
     margin: 0 0 10px;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 11px;
-    letter-spacing: 0.22em;
+    font-size: 13px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -1009,14 +1313,14 @@
 
   .keys-list dd {
     margin: 0;
-    font-size: 11px;
-    letter-spacing: 0.08em;
+    font-size: 13px;
+    letter-spacing: 0.04em;
     color: var(--dim);
   }
 
   kbd {
-    font-family: var(--font-mono);
-    font-size: 10px;
+    font-family: var(--font-body);
+    font-size: 12px;
     color: var(--cyan);
     background: var(--coal-2);
     border: 1px solid var(--line);
@@ -1037,8 +1341,8 @@
   }
 
   .stats-list dt {
-    font-size: 10px;
-    letter-spacing: 0.2em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -1046,7 +1350,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: 15px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     color: var(--paper);
     font-variant-numeric: tabular-nums;
   }
@@ -1063,6 +1367,8 @@
   /* ---------- the screen ---------- */
 
   .board-column {
+    /* Sized from the window height so the whole cabinet fits without scrolling. */
+    --well-width: min(450px, 100%, max(240px, (100dvh - 220px) / 2));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1071,36 +1377,31 @@
 
   .bezel {
     position: relative;
-    width: min(450px, 100%, 40dvh);
+    width: var(--well-width);
     padding: 8px;
-    background: #000;
-    border: 2px solid var(--line);
+    background: #05060b;
+    border-radius: var(--radius);
+    border: 2px solid color-mix(in srgb, var(--tint) 55%, var(--line));
     box-shadow:
-      0 0 0 2px #000,
-      0 10px 0 rgb(0 0 0 / 45%),
-      0 0 70px rgb(79 245 240 / 9%);
+      var(--shadow),
+      0 0 70px color-mix(in srgb, var(--tint) 16%, transparent);
+    transition:
+      border-color 600ms,
+      box-shadow 600ms;
   }
 
   .bezel canvas {
     display: block;
     width: 100%;
     height: auto;
-    border: 2px solid #131728;
-    image-rendering: pixelated;
-  }
-
-  .bezel::after {
-    content: '';
-    position: absolute;
-    inset: 8px;
-    pointer-events: none;
-    background: repeating-linear-gradient(0deg, rgb(0 0 0 / 16%) 0 1px, transparent 1px 3px);
+    border: 1px solid #191d31;
+    border-radius: var(--radius-sm);
   }
 
   .serial {
     margin: 12px 0 0;
-    font-size: 10px;
-    letter-spacing: 0.26em;
+    font-size: 12px;
+    letter-spacing: 0.16em;
     color: var(--dim);
     text-align: center;
   }
@@ -1114,12 +1415,58 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
+    overflow-y: auto;
     gap: 12px;
     padding: 20px;
     text-align: center;
-    background: rgb(5 6 10 / 94%);
-    border: 2px solid var(--line);
+    background: rgb(9 11 20 / 86%);
+    backdrop-filter: blur(6px);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+  }
+
+  .variants {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: min(240px, 100%);
+    flex-shrink: 0;
+  }
+
+  .btn.variant {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    font-size: 14px;
+    color: var(--dim);
+    text-align: left;
+  }
+
+  .btn.variant.active {
+    border-color: var(--yellow);
+    background: rgb(255 212 92 / 12%);
+    color: var(--yellow);
+    box-shadow: inset 3px 0 0 var(--yellow);
+  }
+
+  .variant-detail {
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 400;
+    text-transform: none;
+    color: var(--dim);
+  }
+
+  .btn.variant.active .variant-detail {
+    color: var(--paper);
+  }
+
+  .btn.play {
+    width: min(240px, 100%);
+    flex-shrink: 0;
   }
 
   .overlay-title {
@@ -1127,7 +1474,7 @@
     font-family: var(--font-display);
     font-weight: 700;
     font-size: clamp(20px, 4.5vw, 28px);
-    letter-spacing: 0.12em;
+    letter-spacing: 0.04em;
     color: var(--cyan);
   }
 
@@ -1135,10 +1482,18 @@
     color: var(--magenta);
   }
 
+  button.press {
+    padding: 4px 8px;
+    background: transparent;
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+  }
+
   .overlay-copy {
     margin: 0;
     color: var(--dim);
-    font-size: 12px;
+    font-size: 14px;
     letter-spacing: 0.04em;
     line-height: 1.6;
   }
@@ -1147,15 +1502,15 @@
     color: var(--paper);
     font-family: var(--font-display);
     font-size: 18px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.04em;
   }
 
   .new-best {
     margin: 0;
     padding: 4px 10px;
     font-family: var(--font-display);
-    font-size: 10px;
-    letter-spacing: 0.18em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
     color: var(--yellow);
     border: 2px solid var(--yellow);
     background-image: conic-gradient(
@@ -1169,8 +1524,8 @@
 
   .run-summary {
     margin: 0;
-    font-size: 10px;
-    letter-spacing: 0.18em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -1191,7 +1546,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: clamp(14px, 2.4vw, 20px);
-    letter-spacing: 0.1em;
+    letter-spacing: 0.04em;
     text-align: center;
     text-shadow: 2px 2px 0 #000;
     animation: cue-pop 1150ms ease-out forwards;
@@ -1315,7 +1670,7 @@
 
   .blink {
     color: var(--paper);
-    letter-spacing: 0.2em;
+    letter-spacing: 0.08em;
     animation: blink 1.1s steps(2, jump-none) infinite;
   }
 
@@ -1363,13 +1718,15 @@
   .btn {
     background: var(--coal-2);
     color: var(--paper);
-    border: 2px solid var(--line);
+    border: 1px solid var(--line);
     padding: 9px 18px;
     font-family: var(--font-display);
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 13px;
+    letter-spacing: 0.04em;
     cursor: pointer;
-    box-shadow: 0 3px 0 #000;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-transform: uppercase;
   }
 
   .btn:hover {
@@ -1403,7 +1760,7 @@
     gap: 10px;
     padding: 4px 2px;
     border-bottom: 1px dashed var(--line);
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .scores li:last-child {
@@ -1416,32 +1773,64 @@
 
   .rank {
     color: var(--dim);
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .scores .meta {
     margin-left: auto;
     color: var(--dim);
-    font-size: 10px;
-    letter-spacing: 0.06em;
+    font-size: 12px;
+    letter-spacing: 0.04em;
   }
 
   /* ---------- small screens: board first, rails beneath ---------- */
 
   @media (max-width: 900px), (pointer: coarse) {
+    /* Compact header, so the board and touch deck share one phone screen. */
+    .cabinet {
+      padding-top: 8px;
+    }
+
     .marquee {
       justify-content: center;
       text-align: center;
+      gap: 8px 22px;
+      padding: 8px;
+    }
+
+    .build,
+    .serial {
+      display: none;
+    }
+
+    .wordmark {
+      font-size: 20px;
     }
 
     .readout {
-      order: 3;
-      width: 100%;
-      justify-content: center;
+      margin: 0;
     }
 
     .readout-cell {
       align-items: center;
+    }
+
+    .readout-cell dd {
+      font-size: 18px;
+    }
+
+    .marquee-actions {
+      gap: 6px;
+      width: 100%;
+    }
+
+    .tab {
+      padding: 0 10px;
+      font-size: 12px;
+    }
+
+    .stage {
+      margin-top: 10px;
     }
 
     .stage {
@@ -1452,8 +1841,8 @@
       order: -1;
     }
 
-    .bezel {
-      width: min(430px, 92vw, 38dvh);
+    .board-column {
+      --well-width: min(430px, 92vw, max(200px, (100dvh - 340px) / 2));
     }
 
     .rail {
@@ -1510,13 +1899,11 @@
     gap: 14px;
     padding: 18px;
     background: var(--coal);
-    border: 3px solid #000;
-    box-shadow:
-      inset 0 0 0 2px var(--line),
-      0 8px 0 #000,
-      0 0 60px rgb(0 229 255 / 14%);
-    font-size: 11px;
-    letter-spacing: 0.12em;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+    letter-spacing: 0.04em;
     color: var(--dim);
   }
 
@@ -1538,7 +1925,7 @@
     font-family: var(--font-display);
     font-weight: 400;
     font-size: 14px;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.08em;
     color: var(--cyan);
   }
 
@@ -1551,8 +1938,8 @@
 
   .audio-label {
     color: var(--paper);
-    font-size: 10px;
-    letter-spacing: 0.16em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
   }
 
   .audio-row input[type='range'] {
@@ -1585,17 +1972,17 @@
     display: block;
     margin-top: 4px;
     color: var(--dim);
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.5;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
   }
 
   .audio-note {
     margin: 0;
     color: var(--dim);
-    font-size: 9px;
+    font-size: 12px;
     line-height: 1.5;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     border-top: 1px solid var(--line);
     padding-top: 10px;
   }

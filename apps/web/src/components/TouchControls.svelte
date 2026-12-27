@@ -200,20 +200,22 @@
     padding: 4px 6px;
     background: var(--coal-2);
     color: var(--paper);
-    border: 2px solid var(--line);
+    border: 1px solid var(--line);
     font-family: var(--font-display);
     font-size: 15px;
     letter-spacing: 0.04em;
     white-space: nowrap;
     overflow: hidden;
-    box-shadow: 0 4px 0 #000;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-transform: uppercase;
     touch-action: none;
     cursor: pointer;
   }
 
   .key.word {
-    font-size: 12px;
-    letter-spacing: 0.06em;
+    font-size: 14px;
+    letter-spacing: 0.04em;
   }
 
   .key:active {

@@ -286,6 +286,12 @@ export function attachMultiplayer(httpServer: HttpServer): {
       if (match.ended) finishMatch(match);
     });
 
+    socket.on('mp:handling', (payload) => {
+      const seat = currentSeat(socket);
+      if (seat === null) return;
+      matches.get(seat.room.code)?.setSoftDrop(seat.player.id, payload?.softDropFactor);
+    });
+
     socket.on('mp:rematch', (ack) => {
       const seat = currentSeat(socket);
       if (seat === null) {

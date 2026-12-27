@@ -46,9 +46,10 @@ function defaultStorage(): StorageLike | null {
 
 export function getMusicEnabled(storage: StorageLike | null = defaultStorage()): boolean {
   try {
-    return storage?.getItem(MUSIC_KEY) === 'on';
+    // On unless the player has turned it off.
+    return storage?.getItem(MUSIC_KEY) !== 'off';
   } catch {
-    return false;
+    return true;
   }
 }
 

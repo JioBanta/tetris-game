@@ -74,8 +74,11 @@ test('pause stops the game; resume and blur auto-pause work', async ({ page }) =
   const pausedScore = await scoreValue(page);
   await page.keyboard.press('Space');
   await expect.poll(() => scoreValue(page)).toBe(pausedScore);
+  // The overlay's buttons are the only ones: the side panel's are hidden.
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Reset' })).toHaveCount(0);
   // Resume via button, then auto-pause via blur event.
-  await page.getByRole('button', { name: 'Resume' }).first().click();
+  await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByTestId('overlay')).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await expect(page.getByTestId('overlay')).toContainText('PAUSED');
@@ -149,4 +152,95 @@ test('mobile viewport has no horizontal overflow and a visible board', async ({ 
   );
   expect(overflow).toBeLessThanOrEqual(0);
   await page.screenshot({ path: 'test-results/mobile-viewport.png', fullPage: true });
+});
+
+test('run modes: choose Sprint, see its goal, and return to the menu', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('variant-sprint').click();
+  await expect(page.getByTestId('goal')).toContainText('40 LINES LEFT');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('KeyP');
+  await page.getByRole('button', { name: 'Main menu' }).click();
+  // Choosing with the keyboard selects the mode rather than starting a run.
+  await page.getByTestId('variant-ultra').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('overlay')).toBeVisible();
+  await expect(page.getByTestId('goal')).toContainText('02:00');
+});
+
+test('menus: arrows choose, Space starts, after a click too', async ({ page }) => {
+  await page.goto('/');
+  const overlay = page.getByTestId('overlay');
+  const sprint = page.getByTestId('variant-sprint');
+
+  await page.keyboard.press('ArrowDown');
+  await expect(sprint).toHaveAttribute('aria-pressed', 'true');
+  await expect(sprint).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByTestId('variant-ultra')).toHaveAttribute('aria-pressed', 'true');
+
+  // A clicked mode keeps focus; Space must still start the run.
+  await sprint.click();
+  await page.keyboard.press('Space');
+  await expect(overlay).toHaveCount(0);
+
+  await page.keyboard.press('KeyP');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('button', { name: 'Restart' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await expect(overlay).toContainText('READY?');
+
+  await page.getByRole('button', { name: 'PRESS SPACE TO START' }).click();
+  await expect(overlay).toHaveCount(0);
+});
+
+test('controls dialog saves handling and owns the keyboard', async ({ page }) => {
+  await startGame(page);
+  await page.getByTestId('handling-toggle').click();
+  const panel = page.getByTestId('handling-panel');
+  await expect(panel).toBeVisible();
+  await page.getByTestId('handling-arr').fill('0');
+  await page.getByTestId('handling-soft').selectOption('40');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId('overlay')).toContainText('PAUSED');
+  await page.reload();
+  const stored = await page.evaluate(() => localStorage.getItem('tetris.handling.v1'));
+  expect(JSON.parse(stored!)).toEqual({ dasMs: 150, arrMs: 0, softDropFactor: 40 });
+});
+
+test('engagement plan: best is chased and passed, gap is reported', async ({ page }) => {
+  const best = [{ score: 50, lines: 0, level: 1, date: '2026-01-01T00:00:00.000Z' }];
+  await page.goto('/');
+  await page.evaluate((v) => localStorage.setItem('tetris.highscores.v1', v), JSON.stringify(best));
+  await page.reload();
+  await expect(page.getByTestId('target')).toHaveText('50 TO BEST');
+
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.keyboard.press('Space'); // 38 points
+  await expect(page.getByTestId('target')).toHaveText('12 TO BEST');
+  await page.keyboard.press('Space'); // passes 50
+  await expect(page.getByText('NEW BEST!')).toBeVisible();
+  await expect(page.getByTestId('target')).toContainText('OVER BEST');
+  await expect(page.getByText('NEW BEST!')).toHaveCount(0, { timeout: 3000 });
+  await page.keyboard.press('Space');
+  await expect(page.getByText('NEW BEST!')).toHaveCount(0); // once per run
+
+  await expect
+    .poll(
+      async () => {
+        if ((await page.getByTestId('comparison').count()) === 0) {
+          await page.keyboard.press('Space');
+          await page.waitForTimeout(40);
+        }
+        return page.getByTestId('comparison').count();
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(1);
+  await expect(page.getByTestId('comparison')).toContainText('over your old best.');
 });

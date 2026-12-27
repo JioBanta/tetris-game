@@ -33,7 +33,11 @@ export function createApp(): {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
 
     if (path === '/healthz') {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      // Readable cross-origin so a separately hosted web app can wait for wake-up.
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'access-control-allow-origin': '*',
+      });
       res.end(
         JSON.stringify({
           ok: true,

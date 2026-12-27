@@ -229,3 +229,28 @@ describe('snapshots', () => {
     expect(view.activeCells!.every((c) => c.y >= 0 && c.y < 20 && c.x >= 0 && c.x < 10)).toBe(true);
   });
 });
+
+describe('T-spin attacks and handling', () => {
+  it('a T-spin double sends four rows, where a plain double sends one', () => {
+    const match = makeMatch();
+    const alice = state(match, 'alice');
+    alice.board = alice.board.map((row) => row.map(() => null));
+    for (let x = 0; x < BOARD_COLS; x += 1) {
+      if (x !== 4) fill(alice, x, BOTTOM);
+      if (x < 3 || x > 5) fill(alice, x, BOTTOM - 1);
+    }
+    fill(alice, 3, BOTTOM - 2);
+    alice.active = { type: 'T', rotation: 1, x: 3, y: BOTTOM - 2 };
+    match.applyInput('alice', 1, 'rotateCw');
+    match.applyInput('alice', 2, 'hardDrop');
+    expect(incoming(match, 'bob')).toBe(4);
+  });
+
+  it('accepts only the offered soft drop speeds', () => {
+    const match = makeMatch();
+    expect(match.setSoftDrop('alice', 40)).toBe(true);
+    expect(match.setSoftDrop('alice', 1_000_000)).toBe(false);
+    expect(match.setSoftDrop('alice', '40')).toBe(false);
+    expect(state(match, 'alice').softDropFactor).toBe(40);
+  });
+});

@@ -79,12 +79,15 @@
     );
     for (const event of events) {
       if (event.type === 'lineClear') {
-        flash = { id: (flashSeq += 1), kind: event.lines === 4 ? 'tetris' : 'line', at: nowMs };
-        if (event.lines === 4) playSound('tetris');
+        const big = event.lines === 4 || event.spin !== undefined;
+        flash = { id: (flashSeq += 1), kind: big ? 'tetris' : 'line', at: nowMs };
+        if (big) playSound('tetris');
         else playSound('clear', event.lines);
         if (event.comboBonus > 0) {
           playSound('combo', Math.max(1, controller.state.comboStreak - 1));
         }
+      } else if (event.type === 'tSpin') {
+        playSound('combo', 1);
       } else if (event.type === 'levelUp') {
         playSound('level');
       } else if (event.type === 'hardDrop') {
@@ -419,13 +422,13 @@
 
   .bezel {
     position: relative;
-    width: min(440px, 100%, 40dvh);
+    width: min(440px, 100%, max(240px, (100dvh - 200px) / 2));
     padding: 8px;
-    background: #000;
-    border: 2px solid var(--line);
+    background: #05060b;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     box-shadow:
-      0 0 0 2px #000,
-      0 10px 0 rgb(0 0 0 / 45%),
+      var(--shadow),
       0 0 70px rgb(79 245 240 / 9%);
   }
 
@@ -433,16 +436,8 @@
     display: block;
     width: 100%;
     height: auto;
-    border: 2px solid #131728;
-    image-rendering: pixelated;
-  }
-
-  .bezel::after {
-    content: '';
-    position: absolute;
-    inset: 8px;
-    pointer-events: none;
-    background: repeating-linear-gradient(0deg, rgb(0 0 0 / 16%) 0 1px, transparent 1px 3px);
+    border: 1px solid #191d31;
+    border-radius: var(--radius-sm);
   }
 
   .rail {
@@ -453,10 +448,9 @@
 
   .box {
     background: var(--coal);
-    border: 2px solid #000;
-    box-shadow:
-      inset 0 0 0 2px var(--line),
-      0 4px 0 #000;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
     padding: 12px;
   }
 
@@ -467,8 +461,8 @@
     margin: 0 0 10px;
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 11px;
-    letter-spacing: 0.22em;
+    font-size: 13px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -493,8 +487,8 @@
   }
 
   .stats-list dt {
-    font-size: 10px;
-    letter-spacing: 0.2em;
+    font-size: 12px;
+    letter-spacing: 0.08em;
     color: var(--dim);
   }
 
@@ -502,7 +496,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: 15px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     color: var(--paper);
     font-variant-numeric: tabular-nums;
   }
@@ -522,8 +516,8 @@
     height: auto;
     max-height: min(260px, 30dvh);
     margin: 0 auto;
-    border: 2px solid #131728;
-    image-rendering: pixelated;
+    border: 1px solid #191d31;
+    border-radius: var(--radius-sm);
   }
 
   .overlay {
@@ -537,8 +531,10 @@
     gap: 12px;
     padding: 20px;
     text-align: center;
-    background: rgb(5 6 10 / 94%);
-    border: 2px solid var(--line);
+    background: rgb(9 11 20 / 86%);
+    backdrop-filter: blur(6px);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
   }
 
   .result-title,
@@ -546,7 +542,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-weight: 700;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.04em;
   }
 
   .result-title {
@@ -573,7 +569,7 @@
   .result-reason {
     margin: 0;
     color: var(--dim);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.6;
   }
 
@@ -581,8 +577,8 @@
     margin: 0;
     display: flex;
     gap: 18px;
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 13px;
+    letter-spacing: 0.04em;
     color: var(--paper);
   }
 
@@ -594,13 +590,15 @@
   .btn {
     background: var(--coal-2);
     color: var(--paper);
-    border: 2px solid var(--line);
+    border: 1px solid var(--line);
     padding: 9px 18px;
     font-family: var(--font-display);
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 13px;
+    letter-spacing: 0.04em;
     cursor: pointer;
-    box-shadow: 0 3px 0 #000;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    text-transform: uppercase;
   }
 
   .btn:hover:not(:disabled) {
@@ -645,7 +643,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-size: clamp(14px, 2.4vw, 20px);
-    letter-spacing: 0.1em;
+    letter-spacing: 0.04em;
     text-align: center;
     text-shadow: 2px 2px 0 #000;
     animation: cue-pop 1150ms ease-out forwards;
@@ -728,8 +726,8 @@
     margin: 0;
     padding: 4px 10px;
     font-family: var(--font-display);
-    font-size: 10px;
-    letter-spacing: 0.14em;
+    font-size: 12px;
+    letter-spacing: 0.04em;
     border: 2px solid;
     background: var(--ink);
   }

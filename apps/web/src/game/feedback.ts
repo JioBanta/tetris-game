@@ -21,14 +21,25 @@ const LINE_NAMES = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'TETRIS'] as const;
  * Presentation-only messages derived from engine events. Never feeds back into
  * game state: the engine remains the single source of truth for scoring.
  */
-export function cuesFromEvents(events: readonly GameEvent[]): CueSpec[] {
+export function cuesFromEvents(
+  events: readonly GameEvent[],
+  { boardEmpty = false }: { boardEmpty?: boolean } = {},
+): CueSpec[] {
   const cues: CueSpec[] = [];
   for (const event of events) {
     if (event.type === 'lineClear') {
-      const name = LINE_NAMES[event.lines] ?? 'CLEAR';
+      const lineName = LINE_NAMES[event.lines] ?? 'CLEAR';
+      const name = event.spin
+        ? `${event.spin === 'mini' ? 'MINI ' : ''}T-SPIN ${lineName}`
+        : lineName;
       let text = `${event.backToBack ? 'B2B ' : ''}${name} +${event.points}`;
       if (event.comboBonus > 0) text += ` · COMBO +${event.comboBonus}`;
-      cues.push({ text, tone: event.lines === 4 || event.backToBack ? 'magenta' : 'yellow' });
+      const big = event.lines === 4 || event.backToBack || event.spin !== undefined;
+      cues.push({ text, tone: big ? 'magenta' : 'yellow' });
+      // Goes first: only the head of a same-instant batch is ever shown.
+      if (boardEmpty) cues.unshift({ text: 'PERFECT CLEAR!', tone: 'cyan' });
+    } else if (event.type === 'tSpin') {
+      cues.push({ text: `${event.mini ? 'MINI ' : ''}T-SPIN +${event.points}`, tone: 'magenta' });
     } else if (event.type === 'levelUp') {
       cues.push({ text: `LEVEL ${event.level}`, tone: 'cyan' });
     }

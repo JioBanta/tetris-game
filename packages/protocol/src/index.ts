@@ -140,6 +140,8 @@ export interface ClientToServerEvents {
   ) => void;
   /** Fire-and-forget gameplay input with a strictly increasing per-player sequence. */
   'mp:input': (payload: { seq: number; action: GameAction }) => void;
+  /** Own soft drop speed; the server simulates it, so it must know it. */
+  'mp:handling': (payload: { softDropFactor: number }) => void;
   'mp:rematch': (ack: (result: Result<Record<string, never>>) => void) => void;
 }
 
