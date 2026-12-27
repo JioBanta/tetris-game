@@ -500,3 +500,12 @@ supersede them with a new dated entry.)_
 - **Background:** a still, faint block grid and a soft glow in the level colour.
   Drifting pieces were tried and dropped as distracting.
 - **Pause:** the side panel buttons show only during play, not beside the pause menu.
+
+## Fix: Brave Shields stuck on "Waking the Blocks"
+
+- **Cause:** EasyPrivacy rule `||onrender.com/health` refuses the cross-site `/healthz`
+  poll (`net::ERR_BLOCKED_BY_CLIENT`). Socket.IO was never blocked.
+- **Fix:** the page polls `/ready`; the server answers `/ready` and `/healthz` alike.
+- **Verified:** two-player match in Brave (default Shields) and Chrome against local
+  `*.onrender.com` stand-ins; the old build fails in Brave, the new one passes.
+  Not yet deployed.

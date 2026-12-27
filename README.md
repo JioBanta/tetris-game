@@ -113,7 +113,9 @@ A sleeping web service cannot serve its own loading screen, so host the page sep
    - **Env:** `VITE_SERVER_URL=https://<your-backend>.onrender.com`
 3. Share the Static Site URL with players.
 
-The page then loads immediately and shows a "waking the blocks" screen until `/healthz` answers, with solo play available in the meantime. Redeploy the backend as well, so `/healthz` sends the CORS header the page needs.
+The page then loads immediately and shows a "waking the blocks" screen until `/ready` answers, with solo play available in the meantime. Deploy the backend no later than the page, so `/ready` exists with the CORS header the page needs.
+
+The page asks for `/ready`, not `/healthz`, on purpose: EasyPrivacy (used by Brave Shields and other blockers) refuses `onrender.com/health*` requests from another site. Keep `/healthz` for Render's own health check.
 
 ## Project structure
 

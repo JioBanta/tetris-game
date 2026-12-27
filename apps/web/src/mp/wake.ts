@@ -9,6 +9,13 @@ export function normalizeServerUrl(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
 }
 
+/**
+ * The path the page polls. Not `/healthz`: ad blockers carrying EasyPrivacy
+ * (Brave Shields among them) refuse `onrender.com/health*` from another site,
+ * so the loading screen would never see the server answer.
+ */
+export const READY_PATH = '/ready';
+
 /** Base URL of the game server; empty means "same origin as the page". */
 export const SERVER_URL = normalizeServerUrl(import.meta.env.VITE_SERVER_URL);
 
@@ -36,7 +43,7 @@ async function ping(baseUrl: string, options: WakeOptions): Promise<boolean> {
   const timer = setTimeout(abort, requestTimeoutMs);
   signal?.addEventListener('abort', abort);
   try {
-    const response = await fetchFn(`${baseUrl}/healthz`, {
+    const response = await fetchFn(`${baseUrl}${READY_PATH}`, {
       cache: 'no-store',
       signal: request.signal,
     });

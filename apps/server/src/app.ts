@@ -32,7 +32,9 @@ export function createApp(): {
   const httpServer = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
 
-    if (path === '/healthz') {
+    // `/healthz` is for the host's health check. `/ready` is the same answer for
+    // browsers, whose content blockers may refuse a path starting with /health.
+    if (path === '/healthz' || path === '/ready') {
       // Readable cross-origin so a separately hosted web app can wait for wake-up.
       res.writeHead(200, {
         'content-type': 'application/json',

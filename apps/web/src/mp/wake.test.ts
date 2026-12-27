@@ -25,7 +25,7 @@ describe('waitForServer', () => {
 
     await expect(waitForServer('https://api.test', { fetchFn, retryMs: 0 })).resolves.toBe('ready');
     expect(fetchFn).toHaveBeenCalledTimes(4);
-    expect(fetchFn.mock.calls[0]?.[0]).toBe('https://api.test/healthz');
+    expect(fetchFn.mock.calls[0]?.[0]).toBe('https://api.test/ready');
   });
 
   it('reports a timeout once the deadline passes', async () => {
